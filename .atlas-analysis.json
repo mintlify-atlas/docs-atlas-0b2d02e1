@@ -1,0 +1,165 @@
+{
+  "projectType": "api-service",
+  "projectName": "TMT Platform",
+  "projectDescription": "Firebase Cloud Functions API for a comprehensive event ticketing and management platform with payment processing, access control, and multi-channel sales.",
+  "theme": "sequoia",
+  "primaryColor": "#2563eb",
+  "lightColor": "#60a5fa",
+  "darkColor": "#1e40af",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/authentication",
+              "concepts/events",
+              "concepts/tickets",
+              "concepts/orders",
+              "concepts/transactions"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/user-management",
+              "guides/event-creation",
+              "guides/ticket-sales",
+              "guides/payment-processing",
+              "guides/access-control"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "User Management",
+            "pages": [
+              "api/users/create-client",
+              "api/users/create-collaborator",
+              "api/users/create-staff",
+              "api/users/validate-user",
+              "api/users/update-user"
+            ]
+          },
+          {
+            "group": "Events & Tickets",
+            "pages": [
+              "api/events/tickets-generate",
+              "api/events/tickets-management",
+              "api/events/virtual-office",
+              "api/events/access-control",
+              "api/events/offline-office"
+            ]
+          },
+          {
+            "group": "Orders & Transactions",
+            "pages": [
+              "api/orders/order-management",
+              "api/transactions/transactions",
+              "api/transactions/validate"
+            ]
+          },
+          {
+            "group": "Payment Processing",
+            "pages": [
+              "api/payments/stripe",
+              "api/payments/mercantil",
+              "api/payments/banco-venezuela"
+            ]
+          },
+          {
+            "group": "Billing & Conciliation",
+            "pages": [
+              "api/billing/emission",
+              "api/conciliation/process",
+              "api/conciliation/reports"
+            ]
+          },
+          {
+            "group": "Analytics & Reports",
+            "pages": [
+              "api/indicators/sales",
+              "api/indicators/platform",
+              "api/portals/client-portal"
+            ]
+          },
+          {
+            "group": "Mobile App",
+            "pages": [
+              "api/app/authentication",
+              "api/app/orders",
+              "api/app/tickets",
+              "api/app/transfers"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
+              "api/integrations/seatsio",
+              "api/integrations/exchange-rates"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-channel ticket sales (online, box office, virtual, offline)",
+    "Real-time access control and event management",
+    "Multi-currency payment processing (Stripe, local banks)",
+    "Automated billing and financial conciliation",
+    "Mobile app for end-users with ticket transfers",
+    "Seating management integration with Seats.io",
+    "Multi-user role management (clients, collaborators, staff)",
+    "Comprehensive analytics and reporting dashboard"
+  ],
+  "publicApiSurface": [
+    "create_client",
+    "create_collaborator",
+    "create_staff",
+    "validate_user_platform",
+    "validate_user_type",
+    "tickets_generate",
+    "tickets_list_event",
+    "tickets_lock",
+    "tickets_unlock",
+    "tickets_access_control_in",
+    "tickets_access_control_out",
+    "order_created",
+    "order_process",
+    "order_payout",
+    "transactions_generate",
+    "transactions_validate",
+    "stripe_create_payment_intent",
+    "stripe_confirm_payment",
+    "api_mercantil_tdc_pay",
+    "api_mercantil_c2p_pay",
+    "billing_emision",
+    "conciliation_process",
+    "money_distribution",
+    "number_tickets_vs_sold",
+    "total_sales",
+    "app_user_validate",
+    "app_list_orders",
+    "app_list_tickets",
+    "app_transfer_tickets",
+    "create_event_seatsio",
+    "book_seats_seatsio",
+    "exchange_rate",
+    "send_email",
+    "send_notifications"
+  ]
+}
