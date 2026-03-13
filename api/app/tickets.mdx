@@ -1,0 +1,687 @@
+---
+title: 'Mobile App Tickets'
+description: 'Ticket management, event listings, and digital ticket access for mobile users'
+---
+
+## Overview
+
+The Mobile App Tickets API provides comprehensive ticket management functionality for end users. Users can view their tickets, filter by event, access ticket details for entry, and see all events they have tickets for. This API powers the digital ticket wallet in the mobile app.
+
+## List All Tickets
+
+Retrieve all tickets owned by a user across all events.
+
+```bash
+POST /app_list_tickets
+```
+
+### Request Body
+
+<ParamField body="userd_id" type="string" required>
+  Unique identifier for the user
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success, 400 if no tickets found)
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Response message
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Indicates if tickets were found
+  </ResponseField>
+  
+  <ResponseField name="tickets" type="array">
+    Array of ticket objects
+    
+    <ResponseField name="color" type="string">
+      Zone/section color code for visual identification
+    </ResponseField>
+    
+    <ResponseField name="customer_email" type="string">
+      Ticket holder's email
+    </ResponseField>
+    
+    <ResponseField name="customer_id" type="string">
+      Ticket holder's ID
+    </ResponseField>
+    
+    <ResponseField name="customer_name" type="string">
+      Ticket holder's name
+    </ResponseField>
+    
+    <ResponseField name="customer_phone" type="string">
+      Ticket holder's phone number
+    </ResponseField>
+    
+    <ResponseField name="date_created" type="timestamp">
+      Ticket creation timestamp
+    </ResponseField>
+    
+    <ResponseField name="date_updated" type="timestamp">
+      Last update timestamp
+    </ResponseField>
+    
+    <ResponseField name="date_end" type="timestamp">
+      Event end time
+    </ResponseField>
+    
+    <ResponseField name="date_start" type="timestamp">
+      Event start time
+    </ResponseField>
+    
+    <ResponseField name="event_description" type="string">
+      Event description
+    </ResponseField>
+    
+    <ResponseField name="event_id" type="string">
+      Event identifier
+    </ResponseField>
+    
+    <ResponseField name="event_name" type="string">
+      Event name
+    </ResponseField>
+    
+    <ResponseField name="ledger" type="array">
+      Ticket history/audit trail showing all actions
+    </ResponseField>
+    
+    <ResponseField name="seat_id" type="string">
+      Seat identifier (e.g., "A12", "B5")
+    </ResponseField>
+    
+    <ResponseField name="seat_row" type="string">
+      Row identifier
+    </ResponseField>
+    
+    <ResponseField name="status" type="boolean">
+      Ticket validity status
+    </ResponseField>
+    
+    <ResponseField name="ticket_id" type="string">
+      Unique ticket identifier
+    </ResponseField>
+    
+    <ResponseField name="zone" type="string">
+      Zone/section name (e.g., "VIP", "General Admission")
+    </ResponseField>
+    
+    <ResponseField name="transferred" type="string">
+      Transfer status ("online", "offline", or null)
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "userd_id": "user_xyz789"
+  }
+}
+```
+
+### Example Response
+
+```json
+{
+  "message": "Tickets encontrados",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "tickets": [
+      {
+        "color": "#FF5733",
+        "customer_email": "user@example.com",
+        "customer_id": "V12345678",
+        "customer_name": "John Doe",
+        "customer_phone": "+58 412-1234567",
+        "date_created": "2026-03-01T14:30:00Z",
+        "date_updated": "2026-03-01T14:30:00Z",
+        "date_end": "2026-04-15T22:00:00Z",
+        "date_start": "2026-04-15T19:00:00Z",
+        "event_description": "An unforgettable night of music",
+        "event_id": "evt_12345",
+        "event_name": "Spring Concert 2026",
+        "ledger": [
+          {
+            "date": "2026-03-01T14:30:00Z",
+            "action": "created",
+            "metadata": "{}"
+          },
+          {
+            "date": "2026-03-01T14:35:00Z",
+            "action": "sold",
+            "metadata": "{}"
+          }
+        ],
+        "seat_id": "A12",
+        "seat_row": "A",
+        "status": true,
+        "ticket_id": "evt_12345-tk001",
+        "zone": "VIP Section",
+        "transferred": null
+      }
+    ]
+  }
+}
+```
+
+---
+
+## List Tickets by Event
+
+Retrieve tickets filtered by a specific event.
+
+```bash
+POST /app_list_tickets_events
+```
+
+### Request Body
+
+<ParamField body="userd_id" type="string" required>
+  User identifier
+</ParamField>
+
+<ParamField body="event_id" type="string" required>
+  Event identifier to filter tickets
+</ParamField>
+
+### Response
+
+Same structure as `/app_list_tickets`, but filtered to only include tickets for the specified event.
+
+### Example Request
+
+```json
+{
+  "data": {
+    "userd_id": "user_xyz789",
+    "event_id": "evt_12345"
+  }
+}
+```
+
+---
+
+## List User Events
+
+Retrieve all events for which the user has tickets.
+
+```bash
+POST /app_list_events
+```
+
+### Request Body
+
+<ParamField body="userd_id" type="string" required>
+  User identifier
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success, 400 if no events found)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Indicates if events were found
+  </ResponseField>
+  
+  <ResponseField name="eventos" type="array">
+    Array of event objects
+    
+    <ResponseField name="event_id" type="string">
+      Event identifier
+    </ResponseField>
+    
+    <ResponseField name="event_name" type="string">
+      Event name
+    </ResponseField>
+    
+    <ResponseField name="client_id" type="string">
+      Organizer ID
+    </ResponseField>
+    
+    <ResponseField name="client_name" type="string">
+      Organizer name
+    </ResponseField>
+    
+    <ResponseField name="event" type="object">
+      Event details including description and media
+    </ResponseField>
+    
+    <ResponseField name="status" type="boolean">
+      Event active status
+    </ResponseField>
+    
+    <ResponseField name="type" type="string">
+      Event type
+    </ResponseField>
+    
+    <ResponseField name="type_metadata" type="object">
+      Event metadata including genre, artist, etc.
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "userd_id": "user_xyz789"
+  }
+}
+```
+
+### Example Response
+
+```json
+{
+  "message": "Eventos encontrados",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "eventos": [
+      {
+        "event_id": "evt_12345",
+        "event_name": "Spring Concert 2026",
+        "client_id": "client_456",
+        "client_name": "Premium Events",
+        "event": {
+          "name": "Spring Concert 2026",
+          "description": "An unforgettable night of music",
+          "media": {
+            "poster": "https://storage.example.com/posters/concert2026.jpg"
+          }
+        },
+        "status": true,
+        "type": "concert",
+        "type_metadata": {
+          "artist": "The Rock Band",
+          "genre": "Alternative Rock",
+          "description": "Live performance"
+        }
+      }
+    ]
+  }
+}
+```
+
+## Mobile App Integration
+
+### Digital Ticket Wallet
+
+```jsx
+import React, { useEffect, useState } from 'react'
+import { View, FlatList, Text, Image } from 'react-native'
+import QRCode from 'react-native-qrcode-svg'
+
+function TicketWallet({ userId }) {
+  const [tickets, setTickets] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    loadTickets()
+  }, [userId])
+
+  const loadTickets = async () => {
+    try {
+      const response = await fetch('/app_list_tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: { userd_id: userId } })
+      })
+      
+      const result = await response.json()
+      
+      if (result.data.valido) {
+        setTickets(result.data.tickets)
+      }
+    } catch (error) {
+      console.error('Failed to load tickets:', error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const renderTicket = ({ item }) => (
+    <View style={[styles.ticketCard, { borderLeftColor: item.color }]}>
+      <View style={styles.ticketHeader}>
+        <Text style={styles.eventName}>{item.event_name}</Text>
+        <Text style={styles.zone}>{item.zone}</Text>
+      </View>
+      
+      <View style={styles.ticketDetails}>
+        <Text>Seat: {item.seat_id}</Text>
+        <Text>Row: {item.seat_row}</Text>
+        <Text>Date: {formatDate(item.date_start)}</Text>
+      </View>
+      
+      <View style={styles.qrCode}>
+        <QRCode value={item.ticket_id} size={150} />
+      </View>
+      
+      <Text style={styles.ticketId}>{item.ticket_id}</Text>
+    </View>
+  )
+
+  return (
+    <FlatList
+      data={tickets}
+      renderItem={renderTicket}
+      keyExtractor={item => item.ticket_id}
+      refreshing={loading}
+      onRefresh={loadTickets}
+    />
+  )
+}
+```
+
+### Event-Specific Ticket View
+
+```jsx
+function EventTickets({ userId, eventId }) {
+  const [tickets, setTickets] = useState([])
+
+  useEffect(() => {
+    loadEventTickets()
+  }, [userId, eventId])
+
+  const loadEventTickets = async () => {
+    const response = await fetch('/app_list_tickets_events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        data: {
+          userd_id: userId,
+          event_id: eventId
+        }
+      })
+    })
+    
+    const result = await response.json()
+    
+    if (result.data.valido) {
+      setTickets(result.data.tickets)
+    }
+  }
+
+  return (
+    <View>
+      <Text style={styles.title}>Your Tickets</Text>
+      <Text style={styles.count}>{tickets.length} ticket(s)</Text>
+      
+      {tickets.map(ticket => (
+        <TicketCard key={ticket.ticket_id} ticket={ticket} />
+      ))}
+    </View>
+  )
+}
+```
+
+### Event List with Ticket Counts
+
+```jsx
+function MyEvents({ userId }) {
+  const [events, setEvents] = useState([])
+
+  useEffect(() => {
+    loadEvents()
+  }, [userId])
+
+  const loadEvents = async () => {
+    const response = await fetch('/app_list_events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: { userd_id: userId } })
+    })
+    
+    const result = await response.json()
+    
+    if (result.data.valido) {
+      // Load ticket counts for each event
+      const eventsWithCounts = await Promise.all(
+        result.data.eventos.map(async event => {
+          const ticketResponse = await fetch('/app_list_tickets_events', {
+            method: 'POST',
+            body: JSON.stringify({
+              data: { userd_id: userId, event_id: event.event_id }
+            })
+          })
+          const ticketResult = await ticketResponse.json()
+          return {
+            ...event,
+            ticketCount: ticketResult.data.valido 
+              ? ticketResult.data.tickets.length 
+              : 0
+          }
+        })
+      )
+      setEvents(eventsWithCounts)
+    }
+  }
+
+  return (
+    <FlatList
+      data={events}
+      renderItem={({ item }) => (
+        <EventCard event={item} ticketCount={item.ticketCount} />
+      )}
+      keyExtractor={item => item.event_id}
+    />
+  )
+}
+```
+
+## Ticket Ledger
+
+The `ledger` field provides a complete audit trail of ticket actions:
+
+```javascript
+function TicketHistory({ ticket }) {
+  const renderLedgerEntry = (entry) => {
+    const actionLabels = {
+      'created': 'Ticket Created',
+      'sold': 'Ticket Purchased',
+      'transferred': 'Transferred',
+      'used': 'Used for Entry',
+      'cancelled': 'Cancelled'
+    }
+    
+    return (
+      <View key={entry.date} style={styles.ledgerEntry}>
+        <Text style={styles.action}>{actionLabels[entry.action]}</Text>
+        <Text style={styles.date}>{formatDate(entry.date)}</Text>
+        {entry.metadata && (
+          <Text style={styles.metadata}>{parseMetadata(entry.metadata)}</Text>
+        )}
+      </View>
+    )
+  }
+
+  return (
+    <View style={styles.ledger}>
+      <Text style={styles.title}>Ticket History</Text>
+      {ticket.ledger.map(renderLedgerEntry)}
+    </View>
+  )
+}
+```
+
+## Use Cases
+
+### Ticket Scanner Integration
+
+Generate QR codes for venue entry:
+
+```javascript
+import QRCode from 'qrcode'
+
+function generateTicketQR(ticket) {
+  const qrData = {
+    ticket_id: ticket.ticket_id,
+    event_id: ticket.event_id,
+    seat: ticket.seat_id,
+    customer_id: ticket.customer_id,
+    timestamp: Date.now()
+  }
+  
+  return QRCode.toDataURL(JSON.stringify(qrData))
+}
+```
+
+### Ticket Grouping
+
+Group tickets by event for better organization:
+
+```javascript
+function groupTicketsByEvent(tickets) {
+  return tickets.reduce((groups, ticket) => {
+    const eventId = ticket.event_id
+    if (!groups[eventId]) {
+      groups[eventId] = {
+        event_name: ticket.event_name,
+        event_id: eventId,
+        date_start: ticket.date_start,
+        tickets: []
+      }
+    }
+    groups[eventId].tickets.push(ticket)
+    return groups
+  }, {})
+}
+```
+
+### Upcoming Events Filter
+
+```javascript
+function getUpcomingEvents(events) {
+  const now = new Date()
+  return events
+    .filter(event => new Date(event.date_start) > now)
+    .sort((a, b) => new Date(a.date_start) - new Date(b.date_start))
+}
+```
+
+## Error Handling
+
+### No Tickets Found
+
+```json
+{
+  "message": "Sin Tickets",
+  "status": 400,
+  "data": {
+    "valido": false
+  }
+}
+```
+
+### No Events Found
+
+```json
+{
+  "message": "Sin Eventos",
+  "status": 400,
+  "data": {
+    "valido": false
+  }
+}
+```
+
+### Error Handling Implementation
+
+```javascript
+async function loadTicketsWithErrorHandling(userId) {
+  try {
+    const response = await fetch('/app_list_tickets', {
+      method: 'POST',
+      body: JSON.stringify({ data: { userd_id: userId } })
+    })
+    
+    if (!response.ok) {
+      throw new Error('Network response was not ok')
+    }
+    
+    const result = await response.json()
+    
+    if (!result.data.valido) {
+      return {
+        success: false,
+        message: 'No tickets found',
+        tickets: []
+      }
+    }
+    
+    return {
+      success: true,
+      tickets: result.data.tickets
+    }
+  } catch (error) {
+    console.error('Error loading tickets:', error)
+    return {
+      success: false,
+      message: 'Failed to load tickets',
+      error: error.message
+    }
+  }
+}
+```
+
+## Best Practices
+
+1. **Offline Access**: Cache tickets locally for offline viewing
+2. **QR Code Quality**: Use high-resolution QR codes for scanning reliability
+3. **Ticket Validation**: Check ticket status before displaying as valid
+4. **Transfer Status**: Clearly indicate if a ticket has been transferred
+5. **Event Dates**: Show countdown timers for upcoming events
+
+```javascript
+// Cache tickets for offline access
+import AsyncStorage from '@react-native-async-storage/async-storage'
+
+async function cacheTickets(userId, tickets) {
+  await AsyncStorage.setItem(
+    `tickets_${userId}`,
+    JSON.stringify({
+      tickets,
+      cachedAt: Date.now()
+    })
+  )
+}
+
+async function loadTicketsWithCache(userId) {
+  // Try cache first
+  const cached = await AsyncStorage.getItem(`tickets_${userId}`)
+  if (cached) {
+    const { tickets, cachedAt } = JSON.parse(cached)
+    // Return cached data if less than 5 minutes old
+    if (Date.now() - cachedAt < 5 * 60 * 1000) {
+      return { tickets, fromCache: true }
+    }
+  }
+  
+  // Fetch fresh data
+  const response = await fetch('/app_list_tickets', {
+    method: 'POST',
+    body: JSON.stringify({ data: { userd_id: userId } })
+  })
+  
+  const result = await response.json()
+  const tickets = result.data.tickets || []
+  
+  // Update cache
+  await cacheTickets(userId, tickets)
+  
+  return { tickets, fromCache: false }
+}
+```

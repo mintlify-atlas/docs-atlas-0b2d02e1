@@ -1,0 +1,522 @@
+---
+title: 'Mobile App Orders'
+description: 'Order management and history for mobile app users'
+---
+
+## Overview
+
+The Mobile App Orders API allows users to retrieve their ticket purchase history, view order details, and filter orders by event. Each order includes complete transaction information, ticket details, and event metadata.
+
+## List All Orders
+
+Retrieve all orders for a specific user.
+
+```bash
+POST /app_list_orders
+```
+
+### Request Body
+
+<ParamField body="userd_id" type="string" required>
+  Unique identifier for the user
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code
+  - 200: Orders found
+  - 400: No orders found
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Response message
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Indicates if orders were found
+  </ResponseField>
+  
+  <ResponseField name="ordenes" type="array">
+    Array of order objects
+    
+    <ResponseField name="order_id" type="string">
+      Unique order identifier
+    </ResponseField>
+    
+    <ResponseField name="amount" type="number">
+      Total order amount
+    </ResponseField>
+    
+    <ResponseField name="client_id" type="string">
+      Client/organizer ID
+    </ResponseField>
+    
+    <ResponseField name="client_name" type="string">
+      Client/organizer name
+    </ResponseField>
+    
+    <ResponseField name="date_created" type="timestamp">
+      Order creation timestamp
+    </ResponseField>
+    
+    <ResponseField name="date_updated" type="timestamp">
+      Last update timestamp
+    </ResponseField>
+    
+    <ResponseField name="event_id" type="string">
+      Associated event ID
+    </ResponseField>
+    
+    <ResponseField name="event_name" type="string">
+      Event name
+    </ResponseField>
+    
+    <ResponseField name="office_id" type="string">
+      Box office ID where purchase was made
+    </ResponseField>
+    
+    <ResponseField name="office_name" type="string">
+      Box office name
+    </ResponseField>
+    
+    <ResponseField name="status" type="boolean">
+      Order status (true = active)
+    </ResponseField>
+    
+    <ResponseField name="tickets" type="array">
+      Array of ticket objects in this order
+    </ResponseField>
+    
+    <ResponseField name="transactions" type="array">
+      Array of transaction/payment objects
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "userd_id": "user_xyz789"
+  }
+}
+```
+
+### Example Response
+
+```json
+{
+  "message": "Ordenes encontradas",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "ordenes": [
+      {
+        "order_id": "order_abc123",
+        "amount": 150.00,
+        "client_id": "client_456",
+        "client_name": "Premium Events",
+        "date_created": "2026-03-01T14:30:00Z",
+        "date_updated": "2026-03-01T14:30:00Z",
+        "event_id": "evt_12345",
+        "event_name": "Spring Concert 2026",
+        "office_id": "office_001",
+        "office_name": "Main Box Office",
+        "status": true,
+        "tickets": [
+          {
+            "ticket_id": "evt_12345-tk001",
+            "amount": 75.00,
+            "zone": "VIP",
+            "seat_id": "A12"
+          },
+          {
+            "ticket_id": "evt_12345-tk002",
+            "amount": 75.00,
+            "zone": "VIP",
+            "seat_id": "A13"
+          }
+        ],
+        "transactions": [
+          {
+            "amount": 150.00,
+            "payment_method": "credit_card",
+            "payment_id": "pay_001",
+            "status": "completed"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+---
+
+## List Orders by Event
+
+Retrieve orders filtered by a specific event.
+
+```bash
+POST /app_list_orders_events
+```
+
+### Request Body
+
+<ParamField body="userd_id" type="string" required>
+  User identifier
+</ParamField>
+
+<ParamField body="event_id" type="string" required>
+  Event identifier to filter orders
+</ParamField>
+
+### Response
+
+Same structure as `/app_list_orders`, but filtered to only include orders for the specified event.
+
+### Example Request
+
+```json
+{
+  "data": {
+    "userd_id": "user_xyz789",
+    "event_id": "evt_12345"
+  }
+}
+```
+
+### Example Response
+
+```json
+{
+  "message": "Ordenes encontradas",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "ordenes": [
+      {
+        "order_id": "order_abc123",
+        "amount": 150.00,
+        "event_id": "evt_12345",
+        "event_name": "Spring Concert 2026",
+        "tickets": [
+          {
+            "ticket_id": "evt_12345-tk001",
+            "zone": "VIP",
+            "seat_id": "A12"
+          }
+        ],
+        "date_created": "2026-03-01T14:30:00Z",
+        "status": true
+      }
+    ]
+  }
+}
+```
+
+## Mobile App Integration
+
+### Order History Screen
+
+```jsx
+import React, { useEffect, useState } from 'react'
+import { View, FlatList, Text } from 'react-native'
+
+function OrderHistoryScreen({ userId }) {
+  const [orders, setOrders] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    fetchOrders()
+  }, [userId])
+
+  const fetchOrders = async () => {
+    try {
+      const response = await fetch('/app_list_orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: { userd_id: userId } })
+      })
+      
+      const result = await response.json()
+      
+      if (result.data.valido) {
+        setOrders(result.data.ordenes)
+      }
+    } catch (error) {
+      console.error('Failed to fetch orders:', error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const renderOrder = ({ item }) => (
+    <View style={styles.orderCard}>
+      <Text style={styles.eventName}>{item.event_name}</Text>
+      <Text>Order ID: {item.order_id}</Text>
+      <Text>Date: {new Date(item.date_created).toLocaleDateString()}</Text>
+      <Text>Amount: ${item.amount.toFixed(2)}</Text>
+      <Text>Tickets: {item.tickets.length}</Text>
+    </View>
+  )
+
+  return (
+    <FlatList
+      data={orders}
+      renderItem={renderOrder}
+      keyExtractor={item => item.order_id}
+      refreshing={loading}
+      onRefresh={fetchOrders}
+    />
+  )
+}
+```
+
+### Event-Specific Orders
+
+```javascript
+async function getEventOrders(userId, eventId) {
+  const response = await fetch('/app_list_orders_events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      data: {
+        userd_id: userId,
+        event_id: eventId
+      }
+    })
+  })
+  
+  const result = await response.json()
+  return result.data.valido ? result.data.ordenes : []
+}
+```
+
+### Order Summary Component
+
+```jsx
+function OrderSummary({ order }) {
+  const totalTickets = order.tickets.length
+  const ticketsByZone = order.tickets.reduce((acc, ticket) => {
+    acc[ticket.zone] = (acc[ticket.zone] || 0) + 1
+    return acc
+  }, {})
+
+  return (
+    <View>
+      <Text style={styles.title}>{order.event_name}</Text>
+      <Text>Order #{order.order_id}</Text>
+      <Text>Date: {formatDate(order.date_created)}</Text>
+      
+      <View style={styles.ticketBreakdown}>
+        <Text style={styles.subtitle}>Tickets ({totalTickets}):</Text>
+        {Object.entries(ticketsByZone).map(([zone, count]) => (
+          <Text key={zone}>{zone}: {count} ticket(s)</Text>
+        ))}
+      </View>
+      
+      <View style={styles.paymentInfo}>
+        <Text style={styles.subtitle}>Payment:</Text>
+        {order.transactions.map((txn, index) => (
+          <Text key={index}>
+            {txn.payment_method}: ${txn.amount.toFixed(2)}
+          </Text>
+        ))}
+      </View>
+      
+      <Text style={styles.total}>Total: ${order.amount.toFixed(2)}</Text>
+    </View>
+  )
+}
+```
+
+## Use Cases
+
+### Order History Display
+
+Show users their complete purchase history:
+
+```javascript
+function OrderHistory({ userId }) {
+  const [orders, setOrders] = useState([])
+  const [filter, setFilter] = useState('all') // 'all', 'upcoming', 'past'
+  
+  useEffect(() => {
+    loadOrders()
+  }, [userId])
+  
+  const loadOrders = async () => {
+    const response = await fetch('/app_list_orders', {
+      method: 'POST',
+      body: JSON.stringify({ data: { userd_id: userId } })
+    })
+    const result = await response.json()
+    setOrders(result.data.ordenes || [])
+  }
+  
+  const filteredOrders = orders.filter(order => {
+    if (filter === 'upcoming') {
+      return new Date(order.event.date_start) > new Date()
+    }
+    if (filter === 'past') {
+      return new Date(order.event.date_start) < new Date()
+    }
+    return true
+  })
+  
+  return (
+    <View>
+      <FilterTabs filter={filter} onChange={setFilter} />
+      <OrderList orders={filteredOrders} />
+    </View>
+  )
+}
+```
+
+### Receipt Generation
+
+Generate digital receipts from order data:
+
+```javascript
+function generateReceipt(order) {
+  return {
+    receiptNumber: order.order_id,
+    date: order.date_created,
+    event: order.event_name,
+    venue: order.venue_name,
+    items: order.tickets.map(ticket => ({
+      description: `${ticket.zone} - Seat ${ticket.seat_id}`,
+      price: ticket.amount
+    })),
+    subtotal: order.amount,
+    fees: calculateFees(order),
+    total: order.amount,
+    paymentMethod: order.transactions[0].payment_method,
+    office: order.office_name
+  }
+}
+```
+
+### Order Analytics
+
+Track user spending and attendance:
+
+```javascript
+function calculateUserStats(orders) {
+  const stats = {
+    totalSpent: 0,
+    eventsAttended: 0,
+    ticketsPurchased: 0,
+    favoriteVenue: {},
+    averageOrderValue: 0
+  }
+  
+  orders.forEach(order => {
+    stats.totalSpent += order.amount
+    stats.eventsAttended += 1
+    stats.ticketsPurchased += order.tickets.length
+    
+    // Track venue frequency
+    const venue = order.venue_name
+    stats.favoriteVenue[venue] = (stats.favoriteVenue[venue] || 0) + 1
+  })
+  
+  stats.averageOrderValue = stats.totalSpent / stats.eventsAttended
+  
+  // Find most visited venue
+  stats.favoriteVenue = Object.entries(stats.favoriteVenue)
+    .sort((a, b) => b[1] - a[1])[0][0]
+  
+  return stats
+}
+```
+
+## Error Handling
+
+### No Orders Found
+
+```json
+{
+  "message": "Sin Ordenes",
+  "status": 400,
+  "data": {
+    "valido": false
+  }
+}
+```
+
+### Error Handling Example
+
+```javascript
+async function loadUserOrders(userId) {
+  try {
+    const response = await fetch('/app_list_orders', {
+      method: 'POST',
+      body: JSON.stringify({ data: { userd_id: userId } })
+    })
+    
+    const result = await response.json()
+    
+    if (!result.data.valido) {
+      return {
+        success: false,
+        message: 'No orders found',
+        orders: []
+      }
+    }
+    
+    return {
+      success: true,
+      orders: result.data.ordenes
+    }
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Failed to load orders',
+      error: error.message
+    }
+  }
+}
+```
+
+## Best Practices
+
+1. **Caching**: Cache order history locally to reduce API calls
+2. **Pagination**: For users with many orders, implement pagination
+3. **Pull-to-Refresh**: Allow users to manually refresh order history
+4. **Offline Support**: Store recent orders for offline viewing
+5. **Deep Linking**: Enable direct navigation to specific order details
+
+```javascript
+// Cache orders locally
+import AsyncStorage from '@react-native-async-storage/async-storage'
+
+async function getCachedOrders(userId) {
+  const cached = await AsyncStorage.getItem(`orders_${userId}`)
+  return cached ? JSON.parse(cached) : null
+}
+
+async function cacheOrders(userId, orders) {
+  await AsyncStorage.setItem(`orders_${userId}`, JSON.stringify(orders))
+}
+
+async function loadOrdersWithCache(userId) {
+  // Try cache first
+  const cached = await getCachedOrders(userId)
+  if (cached) {
+    return cached
+  }
+  
+  // Fetch from API
+  const orders = await fetchOrdersFromAPI(userId)
+  
+  // Update cache
+  await cacheOrders(userId, orders)
+  
+  return orders
+}
+```

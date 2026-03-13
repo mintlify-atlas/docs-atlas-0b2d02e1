@@ -1,0 +1,387 @@
+---
+title: 'Events'
+description: 'Event management and lifecycle in the TMT Platform'
+icon: 'calendar-days'
+---
+
+## Overview
+
+Events are the core entity in the TMT Platform. An event represents a ticketed occasion (concert, sports game, conference, etc.) managed by a client. The platform provides comprehensive event lifecycle management from creation through completion.
+
+## Event Data Structure
+
+<CodeGroup>
+```javascript Event Document
+{
+  client_id: "client_uid",
+  client_name: "Client Organization Name",
+  event: {
+    name: "Event Name",
+    description: "Event description and details"
+  },
+  date_start: Timestamp,
+  date_end: Timestamp,
+  status: "Activo" | "Finalizado" | "Cancelado" | "En Progreso",
+  type: "seated" | "general_admission",
+  type_metadata: {...},
+  date: {
+    created: Timestamp,
+    updated: Timestamp,
+    last_access: Timestamp
+  },
+  counter_transactions: 0,
+  counter_tickets: 0
+}
+```
+</CodeGroup>
+
+## Event Lifecycle
+
+Events progress through several status states during their lifetime:
+
+<Steps>
+  <Step title="Instantiated" icon="plus">
+    Initial creation state. Event is configured but not yet active for ticket sales.
+    
+    **Handler:** `/functions/events/status/event_instantiated.js`
+  </Step>
+  
+  <Step title="Active" icon="play">
+    Event is live and tickets can be sold. This is the primary operational state.
+    
+    **Handler:** `/functions/events/status/event_active.js`
+  </Step>
+  
+  <Step title="In Progress" icon="clock">
+    Event is currently happening. Access control systems are active.
+    
+    **Handler:** `/functions/events/status/event_in_progress.js`
+  </Step>
+  
+  <Step title="Finished" icon="check">
+    Event has concluded. No more ticket sales or access control operations.
+    
+    **Handler:** `/functions/events/status/event_finished.js`
+  </Step>
+  
+  <Step title="Cancelled" icon="xmark">
+    Event has been cancelled. Triggers refund and notification processes.
+    
+    **Handler:** `/functions/events/status/event_cancelled.js`
+  </Step>
+</Steps>
+
+## Event Zones and Seating
+
+Events can be configured with multiple zones, each with distinct pricing and capacity:
+
+<CodeGroup>
+```javascript Zone Configuration
+// Location: events/{event_id}/setup/zones
+{
+  status: true,
+  seats_allocated: 1000,
+  zone: [
+    {
+      id: "VIP-01",
+      name: "VIP Section",
+      seats: 100,
+      color: "#FFD700",
+      description: "Premium seating area"
+    },
+    {
+      id: "GEN-01",
+      name: "General Admission",
+      seats: 900,
+      color: "#4A90E2",
+      description: "Standard seating"
+    }
+  ]
+}
+```
+</CodeGroup>
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:48-103`
+
+## Financial Setup
+
+Each event has a financial configuration that defines cost structures and revenue distribution:
+
+<CodeGroup>
+```javascript Financial Configuration
+// Location: events/{event_id}/setup/financial
+{
+  fixed_cost_balance: 50000,
+  fixed_cost_collected: 0,
+  costs_fixed: [
+    {
+      name: "Venue Rental",
+      value_total: 30000
+    },
+    {
+      name: "Security",
+      value_total: 20000
+    }
+  ],
+  costs_variables: [
+    {
+      name: "Platform Fee",
+      entity: "TMT",
+      value: 15  // 15%
+    },
+    {
+      name: "Service Charge",
+      entity: "Cliente",
+      value: 85  // 85%
+    }
+  ],
+  date: {
+    created: Timestamp,
+    updated: Timestamp
+  }
+}
+```
+</CodeGroup>
+
+**Source Reference:** `/functions/orders/order.js:235-403`
+
+## Revenue Distribution
+
+The platform implements a sophisticated revenue distribution system:
+
+### Fixed Cost Recovery
+
+Fixed costs are recovered first from ticket sales:
+
+```javascript
+let fixed_cost_dif = dato.fixed_cost_balance - dato.fixed_cost_collected;
+let amount = data.amount;
+let per_fijo = 0;
+
+if (fixed_cost_dif >= amount) {
+  per_fijo = 100;  // All goes to fixed costs
+} else {
+  if (fixed_cost_dif > 0) {
+    per_fijo = (fixed_cost_dif * 100) / amount;
+  }
+}
+
+let pago_tmt_fijo = (transaction.amount_exchange * per_fijo) / 100;
+```
+
+**Source Reference:** `/functions/orders/order.js:241-336`
+
+### Variable Cost Distribution
+
+After fixed costs are recovered, variable costs are split based on configured percentages:
+
+```javascript
+let resto_amount_var = (transaction.amount_exchange * per_var) / 100;
+
+// TMT portion
+let pago_tmt_var = (resto_amount_var * tmt_percentage) / 100;
+
+// Client portion
+let pago_cliente_var = (resto_amount_var * cliente_percentage) / 100;
+```
+
+**Source Reference:** `/functions/orders/order.js:337-377`
+
+## Access Control
+
+Events support sophisticated access control mechanisms:
+
+### Checkpoints
+
+Events can have multiple checkpoints for entry/exit monitoring:
+
+```javascript
+exports.events_list_checkpoints = functions.https.onRequest(async (req, res) => {
+  // Returns list of configured checkpoints for an event
+  // Used by access control apps/devices
+});
+```
+
+**Source Reference:** `/functions/events/control_access/control_access.js`
+
+### Credentials
+
+Staff and security personnel can be assigned credentials for access management:
+
+```javascript
+exports.events_list_credentials = functions.https.onRequest(async (req, res) => {
+  // Returns authorized credentials for event
+  // Enables role-based access at checkpoints
+});
+```
+
+**Source Reference:** `/functions/events/control_access/control_access.js`
+
+## Office Management
+
+Events can have multiple ticket offices (taquillas):
+
+### Virtual Offices
+
+Online ticket sales portals:
+
+- `tickets_list_event_virtual` - List available tickets
+- `tickets_lock_virtual` - Reserve tickets during checkout
+- `tickets_list_event_sales_virtual` - View sales statistics
+- `tickets_unlock_param_virtual` - Release abandoned reservations
+
+**Source Reference:** `/functions/events/virtual_office/virtual_office.js`
+
+### Offline Offices
+
+Physical box offices with offline capability:
+
+- `offline_office_tickets` - Assign tickets to offline office
+- `offline_office_tickets_synchronization` - Sync offline sales
+- `offline_office_tickets_list_sales` - View offline sales
+- `offline_office_tickets_unassign` - Return tickets to inventory
+
+**Source Reference:** `/functions/events/offline_office/offline_office.js`
+
+## Event Helpers
+
+The platform provides utility functions for event management:
+
+### PIN Management
+
+```javascript
+exports.helpers_event_pin = functions.https.onRequest(async (req, res) => {
+  let event_id = req.body.data.event_id;
+  
+  await db.collection("events").doc(event_id)
+    .collection("security").doc("qr-pin")
+    .get()
+    .then(async (snapshot) => {
+      let data = snapshot.data();
+      if(data) {
+        res.send({ 
+          message: "Evento Encontrado", 
+          status: 200, 
+          data: { qr_pin: data.data } 
+        });
+      }
+    });
+});
+```
+
+**Source Reference:** `/functions/events/helpers/helpers.js:40-58`
+
+### Email Notifications
+
+Send event-related emails to users:
+
+```javascript
+exports.send_email = functions.https.onRequest(async (req, res) => {
+  const axios = require('axios');
+  let to_email = req.body.data.to_email;
+  let to_name = req.body.data.to_name;
+  let html_send = req.body.data.html_send;
+  let subject = req.body.data.subject;
+  
+  // Sends email via Brevo API
+});
+```
+
+**Source Reference:** `/functions/events/helpers/helpers.js:145-191`
+
+### Push Notifications
+
+Send notifications to users who have tickets for an event:
+
+```javascript
+exports.send_notifications = functions.https.onRequest(async (req, res) => {
+  let event_id = req.body.data.event_id;
+  let title = req.body.data.title;
+  let body = req.body.data.body;
+  let icono = req.body.data.icono;
+  
+  // Query users with orders for this event
+  await db.collection("u_users")
+    .where("fcmToken", "!=", " ")
+    .get()
+    .then(async (snapshot) => {
+      // Filter users with orders for this event
+      // Send batch notifications via Firebase Cloud Messaging
+    });
+});
+```
+
+**Source Reference:** `/functions/events/helpers/helpers.js:193-321`
+
+## Automatic Status Updates
+
+Events automatically transition to "Finished" status when their end date passes:
+
+```javascript
+exports.update_events_status = functions.https.onRequest(async (req, res) => {
+  let date_comp = Timestamp.now();
+  
+  await db.collection("events")
+    .where("date_end", "<", date_comp)
+    .orderBy("date_end", "asc")
+    .get()
+    .then(async (snapshot) => {
+      snapshot.forEach(async (doc) => {
+        let data = doc.data();
+        
+        if(data.status == "Activo") {
+          await db.collection("events").doc(doc.id)
+            .update({
+              "status": "Finalizado",
+              "date.updated": Timestamp.now()
+            });
+        }
+      });
+    });
+});
+```
+
+**Source Reference:** `/functions/events/helpers/helpers.js:373-408`
+
+## Integration with Seats.io
+
+For events with assigned seating, the platform integrates with Seats.io:
+
+- `create_event_seatsio` - Create seating chart event
+- `list_event_seatsio` - List event details
+- `list_charts_seatsio` - List available seating charts
+- `hold_seats_seatsio` - Temporarily reserve seats
+- `book_seats_seatsio` - Permanently book seats
+- `release_seats_seatsio` - Release held/booked seats
+
+**Source Reference:** `/functions/seatsio/seatsio.js`
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Financial Planning" icon="calculator">
+    Configure fixed and variable costs before activating ticket sales to ensure proper revenue distribution.
+  </Card>
+  
+  <Card title="Zone Configuration" icon="diagram-project">
+    Define all zones and seating before generating tickets. Changes after generation can cause inconsistencies.
+  </Card>
+  
+  <Card title="Status Management" icon="toggle-on">
+    Use automatic status updates or trigger them manually based on operational needs.
+  </Card>
+  
+  <Card title="Access Control" icon="door-open">
+    Configure checkpoints and credentials before event start for smooth entry management.
+  </Card>
+</CardGroup>
+
+## Related Concepts
+
+- [Tickets](/concepts/tickets) - Individual ticket management and lifecycle
+- [Orders](/concepts/orders) - Purchase and sales transactions
+- [Transactions](/concepts/transactions) - Payment processing
+
+<Warning>
+Event status transitions are irreversible. Ensure all configurations are correct before moving from "Instantiated" to "Active" status.
+</Warning>

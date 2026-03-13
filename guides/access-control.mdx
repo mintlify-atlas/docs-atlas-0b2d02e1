@@ -1,0 +1,588 @@
+---
+title: 'Access Control'
+description: 'Manage event access, ticket validation, and entry/exit tracking'
+---
+
+## Overview
+
+The TMT Platform provides comprehensive access control for events, including ticket validation, entry/exit tracking, and offline synchronization. This system ensures secure event access and prevents fraud.
+
+## Access Control Components
+
+<CardGroup cols={2}>
+  <Card title="Ticket Validation" icon="ticket">
+    Verify ticket authenticity and status
+  </Card>
+  <Card title="Entry/Exit Tracking" icon="door-open">
+    Monitor attendee movement
+  </Card>
+  <Card title="Offline Mode" icon="wifi-slash">
+    Work without internet connectivity
+  </Card>
+  <Card title="Credentials" icon="id-badge">
+    Staff and VIP access management
+  </Card>
+</CardGroup>
+
+## Ticket Access Control
+
+### Listing Access-Controlled Tickets
+
+Retrieve all sold tickets for an event:
+
+```javascript
+const response = await fetch('https://your-api/tickets_list_access_control', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    data: {
+      event_id: 'event_123'
+    }
+  })
+});
+
+const result = await response.json();
+const soldTickets = result.data.response;
+```
+
+**Response includes**:
+- All tickets with `status: false` (sold)
+- Customer information
+- Access status and entry status
+- Ticket zone and seat details
+
+**Source**: `functions/events/tickets/tickets_generate.js:294-307`
+
+### Ticket Entry (Check-In)
+
+<Steps>
+  <Step title="Scan Ticket">
+    Scan the ticket QR code or enter ticket ID manually:
+
+    ```javascript
+    const ticketId = 'event_123-ticket_456'; // From QR code scan
+    ```
+  </Step>
+
+  <Step title="Validate and Grant Entry">
+    Process the entry request:
+
+    ```javascript
+    const response = await fetch('https://your-api/tickets_access_control_in', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        data: {
+          ticket_id: ticketId
+        }
+      })
+    });
+
+    const result = await response.json();
+    ```
+
+    **Source**: `functions/events/tickets/tickets_generate.js:309-366`
+  </Step>
+
+  <Step title="Handle Entry Scenarios">
+    The system handles three scenarios:
+
+    **First Entry** (`access_status: false, access_entry: false`):
+    ```javascript
+    {
+      "message": "Ticket Ingresando",
+      "status": 200,
+      "data": {
+        "valido": true,
+        "message": "Ticket Ingresando"
+      }
+    }
+    // Sets: access_status = true, access_entry = true
+    // Adds 'accessed' action to ledger
+    ```
+
+    **Re-Entry** (`access_status: true, access_entry: false`):
+    ```javascript
+    {
+      "message": "Ticket ReIngreso",
+      "status": 200,
+      "data": {
+        "valido": true,
+        "message": "Ticket ReIngreso"
+      }
+    }
+    // Sets: access_entry = true
+    ```
+
+    **Already Inside** (`access_status: true, access_entry: true`):
+    ```javascript
+    {
+      "message": "Ticket ya Utilizado no puede volver Ingresar",
+      "status": 400,
+      "data": {
+        "valido": false,
+        "message": "Ticket ya Utilizado no puede volver Ingresar"
+      }
+    }
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+  A ticket that is already inside (access_entry: true) cannot re-enter until it exits first. This prevents ticket sharing fraud.
+</Warning>
+
+### Ticket Exit (Check-Out)
+
+<Steps>
+  <Step title="Process Exit">
+    When attendee leaves the venue:
+
+    ```javascript
+    const response = await fetch('https://your-api/tickets_access_control_out', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        data: {
+          ticket_id: 'event_123-ticket_456'
+        }
+      })
+    });
+
+    const result = await response.json();
+    ```
+
+    **Source**: `functions/events/tickets/tickets_generate.js:368-419`
+  </Step>
+
+  <Step title="Handle Exit Scenarios">
+    **Valid Exit** (`access_status: true, access_entry: true`):
+    ```javascript
+    {
+      "message": "Ticket Salida",
+      "status": 200,
+      "data": {
+        "valido": true,
+        "message": "Ticket Salida"
+      }
+    }
+    // Sets: access_entry = false
+    // Adds 'came-out' action to ledger
+    ```
+
+    **Never Entered** (`access_status: false, access_entry: false`):
+    ```javascript
+    {
+      "message": "Ticket no Ingreso no puede salir",
+      "status": 400,
+      "data": {
+        "valido": false,
+        "message": "Ticket no Ingreso no puede salir"
+      }
+    }
+    ```
+  </Step>
+</Steps>
+
+### Ticket Ledger Tracking
+
+Every access action is recorded in the ticket ledger:
+
+```javascript
+// Initial state
+ticket.ledger = [
+  {
+    date: "2026-03-13T10:00:00Z",
+    action: "generated",
+    metadata: {}
+  },
+  {
+    date: "2026-03-13T12:00:00Z",
+    action: "sold",
+    metadata: {}
+  }
+];
+
+// After entry
+ticket.ledger.push({
+  date: "2026-03-13T18:00:00Z",
+  action: "accessed",
+  metadata: {}
+});
+
+// After exit
+ticket.ledger.push({
+  date: "2026-03-13T22:00:00Z",
+  action: "came-out",
+  metadata: {}
+});
+
+// After re-entry
+ticket.ledger.push({
+  date: "2026-03-13T22:30:00Z",
+  action: "accessed",
+  metadata: {}
+});
+```
+
+<Note>
+  The ticket ledger provides a complete audit trail of all actions performed on a ticket, useful for analytics and dispute resolution.
+</Note>
+
+## Offline Access Control
+
+Handle access control without internet connectivity:
+
+### Collecting Offline Scans
+
+```javascript
+// Store scans locally while offline
+const offlineScans = [
+  {
+    ticket_id: 'event_123-ticket_456',
+    date: new Date('2026-03-13T18:00:00Z'),
+    tipo: 'in' // or 'out'
+  },
+  {
+    ticket_id: 'event_123-ticket_457',
+    date: new Date('2026-03-13T18:05:00Z'),
+    tipo: 'in'
+  },
+  {
+    ticket_id: 'event_123-ticket_456',
+    date: new Date('2026-03-13T22:00:00Z'),
+    tipo: 'out'
+  }
+];
+```
+
+### Synchronizing Offline Scans
+
+When connectivity is restored:
+
+```javascript
+const response = await fetch('https://your-api/tickets_access_control_cold', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    data: {
+      tickets_cold: offlineScans
+    }
+  })
+});
+
+const result = await response.json();
+if (result.status === 200) {
+  console.log('Offline scans synchronized:', result.data.message);
+  // Clear local offline storage
+  clearOfflineScans();
+}
+```
+
+**Processing Logic**:
+1. Groups multiple actions per ticket
+2. Determines final state (in or out) based on last action
+3. Updates ledger with all actions
+4. Updates database in batch
+
+**Source**: `functions/events/tickets/tickets_generate.js:421-496`
+
+<Tip>
+  Implement offline mode in your access control app to ensure event operations continue even without internet. Queue all scans locally and sync when connectivity returns.
+</Tip>
+
+## Credential Management
+
+Manage staff, VIP, and special access credentials:
+
+### Listing Event Credentials
+
+```javascript
+const response = await fetch('https://your-api/events_list_credentials', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      event_id: 'event_123'
+    }
+  })
+});
+
+const result = await response.json();
+const credentials = result.data.credenciales;
+```
+
+**Credential Structure**:
+```javascript
+{
+  id: 'credential_789',
+  name: 'VIP Backstage Pass',
+  description: 'Full backstage access',
+  holder: {
+    name: 'John Doe',
+    id: '12345678',
+    email: 'john@example.com'
+  },
+  access: ['backstage', 'vip_lounge', 'press_area'],
+  status: true,
+  date: {
+    created: Timestamp,
+    updated: Timestamp
+  }
+}
+```
+
+**Source**: `functions/events/control_access/control_access.js:67-102`
+
+### Credential Entry
+
+```javascript
+const response = await fetch('https://your-api/credentials_access_control_in', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      event_id: 'event_123',
+      credential_id: 'credential_789',
+      holder_id: '12345678'
+    }
+  })
+});
+
+const result = await response.json();
+// Possible responses:
+// - "Credencial valida Ingresando" (first entry)
+// - "Credencial valida Re-Ingresando" (re-entry)
+// - "Credencial ya Entro" (already inside)
+```
+
+**Source**: `functions/events/control_access/control_access.js:104-150`
+
+### Credential Exit
+
+```javascript
+const response = await fetch('https://your-api/credentials_access_control_out', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      event_id: 'event_123',
+      credential_id: 'credential_789',
+      holder_id: '12345678'
+    }
+  })
+});
+```
+
+**Source**: `functions/events/control_access/control_access.js:152-191`
+
+## Access Control for Collaborators
+
+### Listing Assigned Events
+
+Collaborators can view events they're assigned to:
+
+```javascript
+const response = await fetch('https://your-api/events_list_checkpoints', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      userd_id: 'collaborator_uid'
+    }
+  })
+});
+
+const result = await response.json();
+const assignedEvents = result.data.eventos;
+```
+
+**Returns**:
+- Active and in-progress events only
+- Event details (name, dates, type)
+- Access checkpoint information
+
+**Source**: `functions/events/control_access/control_access.js:29-65`
+
+## Ticket Transfer and Access
+
+### Transferring Tickets
+
+Tickets can be transferred between users:
+
+<Steps>
+  <Step title="Initiate Transfer">
+    ```javascript
+    const response = await fetch('https://your-api/app_transfer_tickets', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          email: 'recipient@example.com', // Recipient email
+          email_from: 'sender@example.com', // Sender email
+          ticket_id: 'event_123-ticket_456'
+        }
+      })
+    });
+    ```
+
+    **Source**: `functions/app_users/app_user.js:273-395`
+  </Step>
+
+  <Step title="Validation Requirements">
+    - Recipient must have validated account
+    - Recipient email must exist in `u_users`
+    - Ticket ownership transfers immediately
+  </Step>
+
+  <Step title="Transfer Recording">
+    Transfer is recorded in ticket ledger:
+
+    ```javascript
+    ticket.ledger.push({
+      date: Timestamp.now(),
+      action: 'transferred',
+      metadata: {
+        from_email: 'sender@example.com',
+        receive: 'recipient@example.com'
+      }
+    });
+
+    ticket.transferred = 'online'; // or 'offline'
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+  Transferred tickets cannot be transferred again until the recipient accepts them. This prevents transfer chains that could be used for fraud.
+</Warning>
+
+## Individual Ticket Validation
+
+Validate a specific ticket:
+
+```javascript
+const response = await fetch('https://your-api/tickets_individual', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      ticket_id: 'event_123-ticket_456'
+    }
+  })
+});
+
+const result = await response.json();
+if (result.data.valido) {
+  const ticket = result.data.response[0];
+  console.log('Ticket status:', ticket.status);
+  console.log('Access status:', ticket.access_status);
+  console.log('Currently inside:', ticket.access_entry);
+  console.log('Customer:', ticket.customer_name);
+}
+```
+
+**Source**: `functions/events/tickets/tickets_generate.js:131-145`
+
+## Best Practices
+
+1. **Validate Before Entry**: Always check ticket status before granting access
+2. **Track Everything**: Record all entry/exit events in ledger
+3. **Offline Capability**: Implement offline mode for unreliable connectivity
+4. **Prevent Fraud**: Use entry/exit tracking to prevent ticket sharing
+5. **User Experience**: Provide clear feedback for each scan result
+6. **Audit Trail**: Maintain complete ledger for dispute resolution
+7. **Sync Regularly**: In offline mode, sync data as soon as possible
+
+<Tip>
+  Use QR codes with the ticket_id encoded for fast scanning at entry points. Ensure your scanner app can work offline and queue scans for later synchronization.
+</Tip>
+
+## Access Control Scenarios
+
+### Valid Entry Flow
+
+```mermaid
+ticket.status = false (sold)
+      ↓
+Scan at entrance
+      ↓
+access_status = false, access_entry = false
+      ↓
+Grant Entry
+      ↓
+access_status = true, access_entry = true
+      ↓
+Ledger: "accessed"
+```
+
+### Re-Entry Flow
+
+```mermaid
+access_status = true, access_entry = false
+      ↓
+Scan at entrance
+      ↓
+Grant Re-Entry
+      ↓
+access_status = true, access_entry = true
+      ↓
+Ledger: "accessed"
+```
+
+### Exit Flow
+
+```mermaid
+access_status = true, access_entry = true
+      ↓
+Scan at exit
+      ↓
+Process Exit
+      ↓
+access_status = true, access_entry = false
+      ↓
+Ledger: "came-out"
+```
+
+## Error Handling
+
+### Common Access Control Errors
+
+| Status | Message | Cause | Solution |
+|--------|---------|-------|----------|
+| 400 | Ticket no valido | Ticket not found or not sold | Verify ticket ID |
+| 400 | Ticket ya Utilizado | Already inside | Deny entry, ask to exit first |
+| 400 | Ticket no Ingreso | Trying to exit without entering | Allow entry instead |
+| 400 | Credencial no valida | Invalid credential | Verify credential ID |
+
+### Handling Invalid Tickets
+
+```javascript
+const result = await checkTicket(ticketId);
+
+if (!result.data.valido) {
+  switch(result.message) {
+    case 'Ticket no valido':
+      alert('Invalid ticket. Please contact support.');
+      break;
+    case 'Ticket ya Utilizado no puede volver Ingresar':
+      alert('Ticket holder is already inside the venue.');
+      break;
+    default:
+      alert('Access denied: ' + result.message);
+  }
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="User Management" icon="users" href="/guides/user-management">
+    Manage user accounts and permissions
+  </Card>
+  <Card title="Event Creation" icon="calendar" href="/guides/event-creation">
+    Create and configure events
+  </Card>
+</CardGroup>

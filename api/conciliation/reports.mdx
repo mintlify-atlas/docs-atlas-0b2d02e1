@@ -1,0 +1,794 @@
+---
+title: "Conciliation Reports"
+description: "Query and analyze financial reconciliation data with comprehensive reporting endpoints"
+---
+
+## Overview
+
+The Conciliation Reports API provides endpoints for querying reconciliation data, generating summaries, and analyzing unmatched transactions. These reports are essential for financial auditing, cash flow management, and identifying reconciliation issues.
+
+## Report Types
+
+<CardGroup cols={2}>
+  <Card title="Summary Reports" icon="chart-simple">
+    Account balance summaries with reconciled and pending amounts
+  </Card>
+  
+  <Card title="Matched Transactions" icon="check-double">
+    Successfully reconciled transactions between company and bank
+  </Card>
+  
+  <Card title="Unmatched Company" icon="building">
+    Internal transactions without matching bank records
+  </Card>
+  
+  <Card title="Unmatched Bank" icon="bank">
+    Bank statement entries without matching company transactions
+  </Card>
+</CardGroup>
+
+---
+
+## Endpoints
+
+### Conciliation Summary
+
+<CodeGroup>
+```javascript conciliation_summary
+POST /conciliation_summary
+```
+</CodeGroup>
+
+Generates a comprehensive financial summary for a specific bank account, showing opening balances, reconciled amounts, and pending items.
+
+<ParamField body="no_cta" type="string" required>
+  Bank account number to summarize
+</ParamField>
+
+<ParamField body="from" type="string">
+  Start date for reconciliation period (optional)
+</ParamField>
+
+<ParamField body="to" type="string">
+  End date for reconciliation period (optional)
+</ParamField>
+
+<ResponseField name="message" type="string">
+  "Resumen" or error message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="resumen" type="object">
+    Summary object containing all financial metrics
+    
+    <Expandable title="resumen structure">
+      <ResponseField name="saldodia_banco" type="number">
+        Opening balance from bank (from custody_accounts or conc_saldos_banco)
+      </ResponseField>
+      
+      <ResponseField name="saldodia_cia" type="number">
+        Opening balance from company records (from conc_arckmc)
+      </ResponseField>
+      
+      <ResponseField name="saldo_conciliado_banco" type="number">
+        Total reconciled amount on bank side (sum from conc_conciliacion.monto_b)
+      </ResponseField>
+      
+      <ResponseField name="saldo_conciliado_cia" type="number">
+        Total reconciled amount on company side (sum from conc_conciliacion.monto)
+      </ResponseField>
+      
+      <ResponseField name="saldo_pendiente_banco" type="number">
+        Total unmatched bank transactions (sum from conc_noconciliado_b)
+      </ResponseField>
+      
+      <ResponseField name="saldo_pendiente_cia" type="number">
+        Total unmatched company transactions (sum from conc_noconciliado_c)
+      </ResponseField>
+      
+      <ResponseField name="total_ajustes" type="number">
+        Total manual adjustments made (sum from conc_ajustes)
+      </ResponseField>
+      
+      <ResponseField name="transfe_transito" type="number">
+        Transfers in transit (currently 0, reserved for future use)
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</ResponseField>
+
+#### Balance Initialization
+
+If no balance record exists in `conc_saldos_banco`, the endpoint automatically:
+
+1. Queries Firestore `custody_accounts` collection
+2. Matches by `metadata.account_number`
+3. Retrieves `opening_balance` if `opening_balance_available` is true
+4. Creates initial record in `conc_saldos_banco`
+5. Returns instruction to re-query for full summary
+
+<Warning>
+  If `opening_balance_available` is false, the account is not active for conciliation. Ensure custody accounts are properly configured.
+</Warning>
+
+---
+
+### Matched Transactions Report
+
+<CodeGroup>
+```javascript conciliation_data
+POST /conciliation_data
+```
+</CodeGroup>
+
+Retrieves all successfully reconciled transactions for an account within a date range.
+
+<ParamField body="no_cta" type="string" required>
+  Account number
+</ParamField>
+
+<ParamField body="from" type="string">
+  Start date (filters by fecha_reg)
+</ParamField>
+
+<ParamField body="to" type="string">
+  End date (filters by fecha_reg)
+</ParamField>
+
+<ResponseField name="valido" type="boolean">
+  True if records found
+</ResponseField>
+
+<ResponseField name="response" type="array">
+  Array of matched transaction records from `conc_conciliacion`
+  
+  <Expandable title="Transaction record structure">
+    <ResponseField name="no_cia" type="string">
+      Company code
+    </ResponseField>
+    <ResponseField name="no_cta" type="string">
+      Account number
+    </ResponseField>
+    <ResponseField name="proce" type="string">
+      Source/procedure code
+    </ResponseField>
+    <ResponseField name="tipo_doc" type="string">
+      Company document type (NC/ND)
+    </ResponseField>
+    <ResponseField name="no_docu" type="string">
+      Company document number
+    </ResponseField>
+    <ResponseField name="no_fisico" type="string">
+      Company physical reference
+    </ResponseField>
+    <ResponseField name="serie_fisico" type="string">
+      Company series
+    </ResponseField>
+    <ResponseField name="monto" type="number">
+      Company transaction amount
+    </ResponseField>
+    <ResponseField name="ano" type="string">
+      Year (if applicable)
+    </ResponseField>
+    <ResponseField name="mes" type="string">
+      Month (if applicable)
+    </ResponseField>
+    <ResponseField name="no_fisico_b" type="string">
+      Bank physical reference
+    </ResponseField>
+    <ResponseField name="serie_fisico_b" type="string">
+      Bank series
+    </ResponseField>
+    <ResponseField name="monto_b" type="number">
+      Bank transaction amount
+    </ResponseField>
+    <ResponseField name="procedencia_b" type="string">
+      Bank source code
+    </ResponseField>
+    <ResponseField name="tipo_doc_b" type="string">
+      Bank document type
+    </ResponseField>
+    <ResponseField name="no_docu_b" type="string">
+      Bank document number
+    </ResponseField>
+    <ResponseField name="fecha_reg" type="timestamp">
+      Registration/matching date
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### Unmatched Company Transactions
+
+<CodeGroup>
+```javascript noconciliation_data_cia
+POST /noconciliation_data_cia
+```
+</CodeGroup>
+
+Retrieves company transactions that have not been matched with bank records.
+
+<ParamField body="no_cta" type="string" required>
+  Account number
+</ParamField>
+
+<ParamField body="from" type="string">
+  Start date filter
+</ParamField>
+
+<ParamField body="to" type="string">
+  End date filter
+</ParamField>
+
+<ResponseField name="valido" type="boolean">
+  True if unmatched records exist
+</ResponseField>
+
+<ResponseField name="response" type="array">
+  Array of unmatched company transactions from `conc_noconciliado_c`
+  
+  <Expandable title="Record structure">
+    <ResponseField name="no_cia" type="string">
+      Company code
+    </ResponseField>
+    <ResponseField name="no_cta" type="string">
+      Account number
+    </ResponseField>
+    <ResponseField name="procedencia" type="string">
+      Source (W=Web/Platform, M=Manual)
+    </ResponseField>
+    <ResponseField name="tipo_doc" type="string">
+      Document type
+    </ResponseField>
+    <ResponseField name="no_docu" type="string">
+      Document/reference number
+    </ResponseField>
+    <ResponseField name="beneficiario" type="string">
+      Beneficiary (usually empty)
+    </ResponseField>
+    <ResponseField name="monto" type="number">
+      Transaction amount
+    </ResponseField>
+    <ResponseField name="mensaje" type="string">
+      Status message (if any)
+    </ResponseField>
+    <ResponseField name="monto_bco" type="number">
+      Bank amount (0 if unmatched)
+    </ResponseField>
+    <ResponseField name="difere" type="number">
+      Difference amount
+    </ResponseField>
+    <ResponseField name="no_fisico" type="string">
+      Physical reference
+    </ResponseField>
+    <ResponseField name="serie_fisico" type="string">
+      Series
+    </ResponseField>
+    <ResponseField name="fecha_reg" type="timestamp">
+      Registration date
+    </ResponseField>
+    <ResponseField name="order_payout" type="object">
+      JSON object with order payout details (if available)
+    </ResponseField>
+    <ResponseField name="transaction" type="object">
+      JSON object with transaction details (if available)
+    </ResponseField>
+    <ResponseField name="fecha" type="timestamp">
+      Transaction date
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Use Cases
+
+- **Missing Bank Records**: Platform recorded a payment but bank hasn't reported it yet
+- **Reference Mismatches**: Bank reference differs from platform reference
+- **Timing Issues**: Transaction in different reporting periods
+- **Manual Review**: Transactions requiring investigation
+
+---
+
+### Unmatched Bank Transactions
+
+<CodeGroup>
+```javascript noconciliation_data_b
+POST /noconciliation_data_b
+```
+</CodeGroup>
+
+Retrieves bank statement entries that have not been matched with company transactions.
+
+<ParamField body="num_cta" type="string" required>
+  Bank account number
+</ParamField>
+
+<ParamField body="from" type="string">
+  Start date
+</ParamField>
+
+<ParamField body="to" type="string">
+  End date
+</ParamField>
+
+<ResponseField name="valido" type="boolean">
+  True if unmatched bank records exist
+</ResponseField>
+
+<ResponseField name="response" type="array">
+  Array of unmatched bank transactions from `conc_noconciliado_b`
+  
+  <Expandable title="Record structure">
+    <ResponseField name="no_cia" type="string">
+      Company code
+    </ResponseField>
+    <ResponseField name="no_cta" type="string">
+      Account number
+    </ResponseField>
+    <ResponseField name="procedencia" type="string">
+      Source (B=Bank, M=Manual)
+    </ResponseField>
+    <ResponseField name="tipo_doc" type="string">
+      Document type
+    </ResponseField>
+    <ResponseField name="no_docu" type="string">
+      Bank reference number
+    </ResponseField>
+    <ResponseField name="beneficiario" type="string">
+      Beneficiary
+    </ResponseField>
+    <ResponseField name="monto" type="number">
+      Transaction amount
+    </ResponseField>
+    <ResponseField name="mensaje" type="string">
+      Status message
+    </ResponseField>
+    <ResponseField name="monto_bco" type="number">
+      Bank amount
+    </ResponseField>
+    <ResponseField name="difere" type="number">
+      Difference
+    </ResponseField>
+    <ResponseField name="no_fisico" type="string">
+      Physical reference
+    </ResponseField>
+    <ResponseField name="serie_fisico" type="string">
+      Series
+    </ResponseField>
+    <ResponseField name="fecha_reg" type="timestamp">
+      Registration date
+    </ResponseField>
+    <ResponseField name="fecha" type="timestamp">
+      Transaction date
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Common Scenarios
+
+- **Unexpected Deposits**: Bank fees refunds, interest, or unknown credits
+- **Unrecorded Charges**: Bank fees, service charges not in platform
+- **External Transfers**: Deposits not originating from platform orders
+- **Investigation Required**: Suspicious or unknown transactions
+
+---
+
+## Examples
+
+### Get Account Summary
+
+<CodeGroup>
+```javascript Request
+POST /conciliation_summary
+
+{
+  "data": {
+    "no_cta": "01020123456789",
+    "from": "2024-01-01",
+    "to": "2024-01-31"
+  }
+}
+```
+
+```json Response
+{
+  "message": "Resumen",
+  "status": 200,
+  "data": {
+    "message": "Resumen",
+    "resumen": {
+      "saldodia_banco": 125000.00,
+      "saldodia_cia": 125000.00,
+      "saldo_conciliado_banco": 98500.00,
+      "saldo_conciliado_cia": 98500.00,
+      "saldo_pendiente_banco": 1500.00,
+      "saldo_pendiente_cia": 2300.00,
+      "total_ajustes": 500.00,
+      "transfe_transito": 0
+    }
+  }
+}
+```
+</CodeGroup>
+
+**Interpretation:**
+- Opening balances match perfectly: 125,000.00
+- 98,500.00 successfully reconciled
+- 1,500.00 in bank records need company match
+- 2,300.00 in company records need bank match
+- 500.00 in manual adjustments applied
+
+---
+
+### Query Matched Transactions
+
+<CodeGroup>
+```javascript Request
+POST /conciliation_data
+
+{
+  "data": {
+    "no_cta": "01020123456789",
+    "from": "2024-01-15",
+    "to": "2024-01-20"
+  }
+}
+```
+
+```json Response
+{
+  "message": "Consulta Encontrada",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "response": [
+      {
+        "no_cia": "1",
+        "no_cta": "01020123456789",
+        "proce": "W",
+        "tipo_doc": "NC",
+        "no_docu": "REF12345678",
+        "no_fisico": "REF12345678",
+        "serie_fisico": "REF12345678",
+        "monto": 250.00,
+        "ano": "2024",
+        "mes": "01",
+        "no_fisico_b": "BNK87654321",
+        "serie_fisico_b": "BNK87654321",
+        "monto_b": 250.00,
+        "procedencia_b": "B",
+        "tipo_doc_b": "NC",
+        "no_docu_b": "BNK87654321",
+        "fecha_reg": "2024-01-16T10:30:00Z"
+      }
+    ]
+  }
+}
+```
+</CodeGroup>
+
+---
+
+### Check Unmatched Company Transactions
+
+<CodeGroup>
+```javascript Request
+POST /noconciliation_data_cia
+
+{
+  "data": {
+    "no_cta": "01020123456789",
+    "from": "2024-01-01",
+    "to": "2024-01-31"
+  }
+}
+```
+
+```json Response
+{
+  "message": "Consulta Encontrada",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "response": [
+      {
+        "no_cia": "1",
+        "no_cta": "01020123456789",
+        "procedencia": "W",
+        "tipo_doc": "NC",
+        "no_docu": "REF99887766",
+        "beneficiario": "",
+        "monto": 175.00,
+        "mensaje": "",
+        "monto_bco": 0,
+        "difere": 0,
+        "no_fisico": "REF99887766",
+        "serie_fisico": "REF99887766",
+        "fecha_reg": "2024-01-25T15:45:00Z",
+        "order_payout": {
+          "order_id": "ord_abc123",
+          "event_id": "evt_xyz789"
+        },
+        "transaction": {
+          "payment_data": {
+            "reference_number": "REF99887766"
+          },
+          "amount_exchange": 175.00
+        },
+        "fecha": "2024-01-25T14:30:00Z"
+      }
+    ]
+  }
+}
+```
+</CodeGroup>
+
+**Action Items:**
+- Verify if bank statement for 2024-01-25 includes this reference
+- Check if amount matches (175.00)
+- Consider manual adjustment if reference format differs
+
+---
+
+### Review Unmatched Bank Entries
+
+<CodeGroup>
+```javascript Request
+POST /noconciliation_data_b
+
+{
+  "data": {
+    "num_cta": "01020123456789",
+    "from": "2024-01-01",
+    "to": "2024-01-31"
+  }
+}
+```
+
+```json Response
+{
+  "message": "Consulta Encontrada",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "response": [
+      {
+        "no_cia": "1",
+        "no_cta": "01020123456789",
+        "procedencia": "B",
+        "tipo_doc": "NC",
+        "no_docu": "UNKNOWN556677",
+        "beneficiario": "BANCO FEE REVERSAL",
+        "monto": 25.00,
+        "mensaje": "",
+        "monto_bco": 25.00,
+        "difere": 0,
+        "no_fisico": "UNKNOWN556677",
+        "serie_fisico": "UNKNOWN556677",
+        "fecha_reg": "2024-01-20T09:00:00Z",
+        "fecha": "2024-01-20T08:30:00Z"
+      }
+    ]
+  }
+}
+```
+</CodeGroup>
+
+**Analysis:**
+- Bank fee reversal of 25.00
+- Not originated from platform (external bank action)
+- Should be manually loaded as company entry or adjusted
+
+---
+
+## Reporting Workflows
+
+### Daily Reconciliation Check
+
+<Steps>
+  <Step title="Get account summary">
+    Call `/conciliation_summary` for each active custody account
+  </Step>
+  
+  <Step title="Review reconciled totals">
+    Verify `saldo_conciliado_cia` matches `saldo_conciliado_banco`
+  </Step>
+  
+  <Step title="Investigate unmatched items">
+    - Call `/noconciliation_data_cia` for company unmatched
+    - Call `/noconciliation_data_b` for bank unmatched
+  </Step>
+  
+  <Step title="Apply adjustments">
+    Use `/conciliation_ajustes` to manually match items when appropriate
+  </Step>
+  
+  <Step title="Document discrepancies">
+    Record any items requiring follow-up or external verification
+  </Step>
+</Steps>
+
+---
+
+### Monthly Financial Close
+
+<Steps>
+  <Step title="Run full period summary">
+    Generate summaries for entire month for all accounts
+  </Step>
+  
+  <Step title="Export matched transactions">
+    Query `/conciliation_data` with full month range for audit trail
+  </Step>
+  
+  <Step title="Resolve pending items">
+    Address all unmatched transactions before closing period
+  </Step>
+  
+  <Step title="Verify payout distributions">
+    Cross-reference with `orders_payout` collection in Firestore
+  </Step>
+  
+  <Step title="Generate financial reports">
+    Use summary data for management reporting and forecasting
+  </Step>
+</Steps>
+
+---
+
+## Analysis Tools
+
+### Reconciliation Rate Calculation
+
+```javascript
+const summary = response.data.resumen;
+
+const totalCiaTransactions = summary.saldo_conciliado_cia + summary.saldo_pendiente_cia;
+const reconciliationRate = (summary.saldo_conciliado_cia / totalCiaTransactions) * 100;
+
+console.log(`Reconciliation Rate: ${reconciliationRate.toFixed(2)}%`);
+// Example: Reconciliation Rate: 97.72%
+```
+
+### Discrepancy Detection
+
+```javascript
+const discrepancy = Math.abs(
+  summary.saldo_conciliado_cia - summary.saldo_conciliado_banco
+);
+
+if (discrepancy > 0.01) {
+  console.warn(`Reconciliation discrepancy detected: ${discrepancy}`);
+  // Investigate matched transactions for rounding errors or data issues
+}
+```
+
+### Aging Analysis
+
+```javascript
+// Query unmatched company transactions
+const unmatchedResponse = await fetch('/noconciliation_data_cia', {
+  method: 'POST',
+  body: JSON.stringify({ data: { no_cta: accountNumber } })
+});
+
+const unmatched = unmatchedResponse.data.response;
+const now = new Date();
+
+const aged = unmatched.map(tx => {
+  const daysPending = Math.floor(
+    (now - new Date(tx.fecha)) / (1000 * 60 * 60 * 24)
+  );
+  return { ...tx, daysPending };
+});
+
+// Group by age brackets
+const aging = {
+  current: aged.filter(tx => tx.daysPending <= 7),
+  oneWeek: aged.filter(tx => tx.daysPending > 7 && tx.daysPending <= 14),
+  twoWeeks: aged.filter(tx => tx.daysPending > 14 && tx.daysPending <= 30),
+  overThirtyDays: aged.filter(tx => tx.daysPending > 30)
+};
+```
+
+---
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Regular Monitoring" icon="clock">
+    Check summaries daily, investigate unmatched items weekly
+  </Card>
+  
+  <Card title="Threshold Alerts" icon="bell">
+    Set alerts when unmatched percentages exceed acceptable thresholds
+  </Card>
+  
+  <Card title="Documentation" icon="file-lines">
+    Document reasons for manual adjustments in external systems
+  </Card>
+  
+  <Card title="Audit Trail" icon="list-check">
+    Export matched transactions monthly for compliance records
+  </Card>
+</CardGroup>
+
+---
+
+## Integration Example
+
+### Dashboard Component
+
+<CodeGroup>
+```javascript React Dashboard
+import { useState, useEffect } from 'react';
+
+function ReconciliationDashboard({ accountNumber }) {
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function loadSummary() {
+      const response = await fetch('/conciliation_summary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          data: { no_cta: accountNumber }
+        })
+      });
+      
+      const result = await response.json();
+      setSummary(result.data.resumen);
+      setLoading(false);
+    }
+    
+    loadSummary();
+  }, [accountNumber]);
+
+  if (loading) return <div>Loading...</div>;
+
+  const reconciliationRate = 
+    (summary.saldo_conciliado_cia / 
+     (summary.saldo_conciliado_cia + summary.saldo_pendiente_cia)) * 100;
+
+  return (
+    <div className="dashboard">
+      <h2>Account {accountNumber}</h2>
+      
+      <div className="metric">
+        <label>Opening Balance (Bank)</label>
+        <value>${summary.saldodia_banco.toFixed(2)}</value>
+      </div>
+      
+      <div className="metric">
+        <label>Reconciled Amount</label>
+        <value>${summary.saldo_conciliado_cia.toFixed(2)}</value>
+      </div>
+      
+      <div className="metric">
+        <label>Reconciliation Rate</label>
+        <value>{reconciliationRate.toFixed(2)}%</value>
+      </div>
+      
+      <div className="alerts">
+        {summary.saldo_pendiente_cia > 0 && (
+          <div className="alert warning">
+            ${summary.saldo_pendiente_cia.toFixed(2)} in unmatched company transactions
+          </div>
+        )}
+        
+        {summary.saldo_pendiente_banco > 0 && (
+          <div className="alert warning">
+            ${summary.saldo_pendiente_banco.toFixed(2)} in unmatched bank transactions
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+```
+</CodeGroup>

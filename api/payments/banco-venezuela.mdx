@@ -1,0 +1,403 @@
+---
+title: 'Banco de Venezuela API'
+description: 'Bank account conciliation and mobile payment verification for Banco de Venezuela'
+---
+
+## Overview
+
+The Banco de Venezuela (BDV) API provides account reconciliation services and mobile payment verification. It enables automated tracking of bank account movements and validation of mobile-to-mobile payment transactions.
+
+## Payment Methods
+
+The BDV integration supports:
+- **Bank Account Movements**: Query and reconcile account transactions
+- **Mobile Payments (Pago Móvil)**: Verify mobile payment transactions
+
+## API Functions
+
+### Account Conciliation
+
+Retrieve and reconcile bank account movements for a specific date range.
+
+**Endpoint**: `conciliation_bdv`
+
+**Note**: This endpoint automatically queries the configured BDV account for today's transactions and reconciles them with the internal database.
+
+<ResponseField name="message" type="string">
+  Conciliation status message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success, 400 for error)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Complete response data from BDV API
+  
+  <ResponseField name="data.data" type="object">
+    Transaction data container
+    
+    <ResponseField name="data.data.movs" type="array">
+      Array of bank account movements
+      
+      <ResponseField name="data.data.movs[].referencia" type="string">
+        Transaction reference number
+      </ResponseField>
+      
+      <ResponseField name="data.data.movs[].fecha" type="string">
+        Transaction date
+      </ResponseField>
+      
+      <ResponseField name="data.data.movs[].importe" type="string">
+        Transaction amount
+      </ResponseField>
+      
+      <ResponseField name="data.data.movs[].mov" type="string">
+        Movement type: "CREDITO" or "DEBITO"
+      </ResponseField>
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'conciliation_bdv')();
+```
+
+#### Example Response
+
+```json
+{
+  "message": "Conciliacion Banco de Venezuela",
+  "status": 200,
+  "data": {
+    "data": {
+      "movs": [
+        {
+          "referencia": "REF123456789",
+          "fecha": "13/03/2026",
+          "importe": "150,00",
+          "mov": "CREDITO",
+          "descripcion": "Transferencia recibida"
+        },
+        {
+          "referencia": "REF987654321",
+          "fecha": "13/03/2026",
+          "importe": "50,00",
+          "mov": "DEBITO",
+          "descripcion": "Pago realizado"
+        }
+      ]
+    }
+  }
+}
+```
+
+#### Automatic Processing
+
+The endpoint automatically:
+1. Queries BDV API for movements on the current date
+2. Filters for CREDITO and DEBITO transactions
+3. Checks if transactions already exist in the database
+4. Inserts new transactions into PostgreSQL tables:
+   - `conc_conciliado_b`: Bank reconciliation records
+   - `conc_conciliado_c`: Additional conciliation data (for debits only)
+
+#### Database Fields
+
+Records are inserted with the following structure:
+- **no_cia**: Company number (1)
+- **no_cta**: Account number (from configuration)
+- **procedencia**: Source ("A" for bank, "W" for web)
+- **tipo_doc**: Document type ("NC" for credit, "ND" for debit)
+- **no_docu**: Document number (transaction reference)
+- **fecha**: Transaction date (ISO format)
+- **monto**: Transaction amount (decimal)
+- **no_fisico**: Physical number (transaction reference)
+- **serie_fisico**: Physical series (transaction reference)
+
+---
+
+### Mobile Payment Verification
+
+Verify a mobile payment (Pago Móvil) transaction by searching with payment details.
+
+**Endpoint**: `mobile_payment_bcv`
+
+<ParamField body="ced_pag" type="string" required>
+  Payer's identification number (cédula)
+</ParamField>
+
+<ParamField body="tel_pag" type="string" required>
+  Payer's phone number
+</ParamField>
+
+<ParamField body="tel_dest" type="string" required>
+  Destination phone number
+</ParamField>
+
+<ParamField body="referencia" type="string" required>
+  Payment reference number
+</ParamField>
+
+<ParamField body="fec_pag" type="string" required>
+  Payment date in format "DD/MM/YYYY"
+</ParamField>
+
+<ParamField body="importe" type="string" required>
+  Payment amount
+</ParamField>
+
+<ParamField body="cod_ban_origen" type="string" required>
+  Origin bank code (4-digit code)
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Verification status message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Verification result
+  
+  <ResponseField name="data.resultado" type="object">
+    BDV API response with payment verification details
+  </ResponseField>
+</ResponseField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'mobile_payment_bcv')({
+  ced_pag: 'V12345678',
+  tel_pag: '04141234567',
+  tel_dest: '04247654321',
+  referencia: '123456789',
+  fec_pag: '13/03/2026',
+  importe: '150.00',
+  cod_ban_origen: '0102'
+});
+```
+
+#### Example Response (Success)
+
+```json
+{
+  "message": "Conciliacion Pago movil BDV",
+  "status": 200,
+  "data": {
+    "resultado": {
+      "status": "verified",
+      "transaction_id": "TRX123456",
+      "amount": "150.00",
+      "date": "13/03/2026",
+      "reference": "123456789"
+    }
+  }
+}
+```
+
+#### Example Response (Error)
+
+```json
+{
+  "message": "Conciliacion Pago movil BDV",
+  "status": 400,
+  "data": {
+    "error": "Payment not found or verification failed"
+  }
+}
+```
+
+---
+
+## API Configuration
+
+### Environment Variables
+
+Required configuration:
+- `cuentabdv`: BDV account number for conciliation
+- `apibdv`: API key for BDV services
+
+### API Endpoints
+
+- **Account Movements**: `https://bdvconciliacion.banvenez.com/apis/bdv/consulta/movimientos`
+- **Mobile Payment Verification**: `https://bdvconciliacion.banvenez.com/getMovement`
+
+### Request Headers
+
+All requests require:
+- **Content-Type**: `application/json`
+- **X-API-KEY**: BDV API authentication key
+
+---
+
+## Movement Types
+
+### CREDITO (Credit)
+- Incoming transfers
+- Deposits
+- Payment receipts
+- **Database type**: "NC" (Nota de Crédito)
+
+### DEBITO (Debit)
+- Outgoing payments
+- Withdrawals
+- Service charges
+- **Database type**: "ND" (Nota de Débito)
+
+---
+
+## Reconciliation Process
+
+### Workflow
+
+1. **Query**: Retrieve movements for the current date
+2. **Validation**: Check if each transaction already exists in database
+3. **Classification**: Determine if movement is CREDITO or DEBITO
+4. **Storage**: Insert new records into appropriate tables
+5. **Response**: Return complete reconciliation data
+
+### Duplicate Prevention
+
+The system checks for existing transactions using:
+- Account number (`no_cta`)
+- Transaction reference (`no_docu`)
+
+Only new transactions are inserted into the database.
+
+---
+
+## Bank Codes
+
+Common Venezuelan bank codes for mobile payments:
+- **0102**: Banco de Venezuela
+- **0105**: Banco Mercantil
+- **0108**: BBVA Provincial
+- **0134**: Banesco
+- **0191**: Banco Nacional de Crédito (BNC)
+
+---
+
+## Error Handling
+
+All endpoints return standardized error responses:
+
+```json
+{
+  "message": "Conciliacion Banco de Venezuela",
+  "status": 400,
+  "data": {
+    "status": "error: detailed error message"
+  }
+}
+```
+
+### Common Errors
+
+- **Invalid API Key**: Authentication failed
+- **Account not found**: Configured account number is invalid
+- **Date format error**: Date must be in DD/MM/YYYY format
+- **Transaction not found**: Mobile payment verification failed
+
+---
+
+## Database Schema
+
+### conc_conciliado_b
+
+Main reconciliation table for all movements:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| no_cia | varchar | Company number |
+| no_cta | varchar | Account number |
+| procedencia | varchar | Source (A=bank, W=web) |
+| tipo_doc | varchar | Document type (NC/ND) |
+| no_docu | varchar | Document number |
+| fecha | timestamp | Transaction date |
+| monto | decimal | Amount |
+| no_fisico | varchar | Physical reference |
+| serie_fisico | varchar | Physical series |
+
+### conc_conciliado_c
+
+Extended reconciliation data (debits only):
+
+| Column | Type | Description |
+|--------|------|-------------|
+| no_cia | varchar | Company number |
+| no_cta | varchar | Account number |
+| procedencia | varchar | Source |
+| tipo_doc | varchar | Document type |
+| no_docu | varchar | Document number |
+| fecha | timestamp | Transaction date |
+| monto | decimal | Amount |
+| no_fisico | varchar | Physical reference |
+| serie_fisico | varchar | Physical series |
+| tipo_cambio | decimal | Exchange rate |
+| event_id | varchar | Event identifier |
+| event_name | varchar | Event name |
+| order_payout | varchar | Order payout reference |
+| transaction | varchar | Transaction identifier |
+
+---
+
+## Implementation Notes
+
+- Date queries use current system date by default
+- All amounts are in VES (Venezuelan Bolívares)
+- Transactions are processed in real-time
+- CORS is enabled with wildcard origin
+- Duplicate transactions are automatically filtered
+- PostgreSQL transactions ensure data consistency
+
+---
+
+## Use Cases
+
+### Daily Reconciliation
+
+Automatically reconcile daily bank movements:
+
+```javascript
+// Run daily at end of business day
+const reconcile = async () => {
+  const result = await httpsCallable(functions, 'conciliation_bdv')();
+  console.log(`Processed ${result.data.data.movs.length} movements`);
+};
+```
+
+### Payment Verification
+
+Verify customer mobile payment before order fulfillment:
+
+```javascript
+const verifyPayment = async (paymentData) => {
+  const result = await httpsCallable(functions, 'mobile_payment_bcv')({
+    ced_pag: paymentData.customerId,
+    tel_pag: paymentData.customerPhone,
+    tel_dest: paymentData.merchantPhone,
+    referencia: paymentData.reference,
+    fec_pag: paymentData.date,
+    importe: paymentData.amount,
+    cod_ban_origen: paymentData.bankCode
+  });
+  
+  if (result.data.status === 200) {
+    // Payment verified - process order
+    return true;
+  }
+  return false;
+};
+```
+
+---
+
+## Source Code
+
+Implementation: `functions/banking/bancodevenezuela/conciliation_bdv.js`

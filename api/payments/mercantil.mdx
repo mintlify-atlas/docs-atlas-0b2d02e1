@@ -1,0 +1,458 @@
+---
+title: 'Mercantil Banco API'
+description: 'Process payments through Mercantil Banco with support for debit cards, credit cards, and mobile payments (C2P)'
+---
+
+## Overview
+
+The Mercantil Banco API provides comprehensive payment processing for Venezuelan banking operations. It supports multiple payment methods including debit cards (TDD), credit cards (TDC), and mobile-to-mobile payments (C2P).
+
+## Payment Methods
+
+The Mercantil integration supports:
+- **TDD (Tarjeta de Débito)**: Debit card payments with two-factor authentication
+- **TDC (Tarjeta de Crédito)**: Credit card payments
+- **C2P (Customer-to-Person)**: Mobile payment system for phone-to-phone transfers
+
+## API Functions
+
+### TDD Payment Authorization
+
+Request authorization for debit card payment before processing.
+
+**Endpoint**: `api_mercantil_auth`
+
+<ParamField body="customer_id" type="string" required>
+  Customer identification number (e.g., "V18366876")
+</ParamField>
+
+<ParamField body="card_number" type="string" required>
+  Debit card number (e.g., "501878200066287386")
+</ParamField>
+
+<ParamField body="ipaddress" type="string" required>
+  Client IP address for transaction tracking
+</ParamField>
+
+<ResponseField name="data" type="object">
+  Authorization response from Mercantil Banco API
+</ResponseField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'api_mercantil_auth')({
+  customer_id: 'V18366876',
+  card_number: '501878200066287386',
+  ipaddress: '192.168.1.100'
+});
+```
+
+---
+
+### TDD Payment Processing
+
+Process debit card payment with two-factor authentication.
+
+**Endpoint**: `api_mercantil_tdd_pay`
+
+<ParamField body="amount" type="number" required>
+  Payment amount in VES (Venezuelan Bolívares)
+</ParamField>
+
+<ParamField body="invoice_number" type="string" required>
+  Unique invoice identifier for the transaction
+</ParamField>
+
+<ParamField body="customer_id" type="string" required>
+  Customer identification number
+</ParamField>
+
+<ParamField body="card_number" type="string" required>
+  Debit card number
+</ParamField>
+
+<ParamField body="cvv" type="string" required>
+  Card security code (encrypted with AES256)
+</ParamField>
+
+<ParamField body="account_type" type="string" required>
+  Account type ("cc" for checking account, "ca" for savings)
+</ParamField>
+
+<ParamField body="expiration_date" type="string" required>
+  Card expiration in format "YYYY/MM"
+</ParamField>
+
+<ParamField body="twofactor_auth" type="string" required>
+  Two-factor authentication code (encrypted with AES256)
+</ParamField>
+
+<ParamField body="ipaddress" type="string" required>
+  Client IP address
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Processing status message
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Transaction result from Mercantil Banco
+</ResponseField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'api_mercantil_tdd_pay')({
+  amount: 150.00,
+  invoice_number: '987654',
+  customer_id: 'V18366876',
+  card_number: '501878200066287386',
+  cvv: '752',
+  account_type: 'cc',
+  expiration_date: '2026/11',
+  twofactor_auth: '11111111',
+  ipaddress: '192.168.1.100'
+});
+```
+
+#### Example Response
+
+```json
+{
+  "message": "Procesado",
+  "data": {
+    "transaction_id": "trx_123456",
+    "status": "approved",
+    "authorization_code": "AUTH789"
+  }
+}
+```
+
+---
+
+### TDC Payment Processing
+
+Process credit card payment.
+
+**Endpoint**: `api_mercantil_tdc_pay`
+
+<ParamField body="amount" type="number" required>
+  Payment amount in VES
+</ParamField>
+
+<ParamField body="invoice_number" type="string" required>
+  Unique invoice identifier
+</ParamField>
+
+<ParamField body="customer_id" type="string" required>
+  Customer identification number
+</ParamField>
+
+<ParamField body="card_number" type="string" required>
+  Credit card number
+</ParamField>
+
+<ParamField body="cvv" type="string" required>
+  Card security code (encrypted with AES256)
+</ParamField>
+
+<ParamField body="expiration_date" type="string" required>
+  Card expiration in format "YYYY/MM"
+</ParamField>
+
+<ParamField body="ipaddress" type="string" required>
+  Client IP address
+</ParamField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'api_mercantil_tdc_pay')({
+  amount: 250.00,
+  invoice_number: '987655',
+  customer_id: 'V18366876',
+  card_number: '501878200066287386',
+  cvv: '752',
+  expiration_date: '2026/11',
+  ipaddress: '192.168.1.100'
+});
+```
+
+---
+
+### C2P Payment Authorization
+
+Request authorization for mobile payment (C2P) transaction.
+
+**Endpoint**: `api_mercantil_c2p_auth`
+
+<ParamField body="destination_id" type="string" required>
+  Recipient identification number (encrypted with AES256)
+</ParamField>
+
+<ParamField body="destination_mobile_number" type="string" required>
+  Recipient mobile phone number (encrypted with AES256)
+</ParamField>
+
+<ParamField body="ipaddress" type="string" required>
+  Client IP address
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Authorization status message
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Authorization response data
+</ResponseField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'api_mercantil_c2p_auth')({
+  destination_id: 'V18367443',
+  destination_mobile_number: '584241513063',
+  ipaddress: '192.168.1.100'
+});
+```
+
+---
+
+### C2P Payment Processing
+
+Process mobile-to-mobile payment transaction.
+
+**Endpoint**: `api_mercantil_c2p_pay`
+
+<ParamField body="amount" type="number" required>
+  Payment amount in VES
+</ParamField>
+
+<ParamField body="invoice_number" type="string" required>
+  Unique invoice identifier
+</ParamField>
+
+<ParamField body="destination_bank_id" type="string" required>
+  Recipient bank code (e.g., "0102")
+</ParamField>
+
+<ParamField body="destination_id" type="string" required>
+  Recipient identification (encrypted with AES256)
+</ParamField>
+
+<ParamField body="destination_mobile_number" type="string" required>
+  Recipient phone number (encrypted with AES256)
+</ParamField>
+
+<ParamField body="origin_mobile_number" type="string" required>
+  Sender phone number (encrypted with AES256)
+</ParamField>
+
+<ParamField body="payment_reference" type="string" required>
+  Payment reference number
+</ParamField>
+
+<ParamField body="twofactor_auth" type="string" required>
+  Two-factor authentication code (encrypted with AES256)
+</ParamField>
+
+<ParamField body="ipaddress" type="string" required>
+  Client IP address
+</ParamField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'api_mercantil_c2p_pay')({
+  amount: 100.00,
+  invoice_number: '987656',
+  destination_bank_id: '0102',
+  destination_id: 'V18367443',
+  destination_mobile_number: '584241513063',
+  origin_mobile_number: '584126935529',
+  payment_reference: '987',
+  twofactor_auth: '00001111',
+  ipaddress: '192.168.1.100'
+});
+```
+
+#### Example Response
+
+```json
+{
+  "message": "Procesado",
+  "data": {
+    "transaction_id": "c2p_123456",
+    "status": "approved",
+    "reference": "REF987654"
+  }
+}
+```
+
+---
+
+### C2P Payment Search
+
+Search for mobile payment transactions.
+
+**Endpoint**: `api_mercantil_c2p_search`
+
+<ParamField body="amount" type="number" required>
+  Transaction amount to search for
+</ParamField>
+
+<ParamField body="destination_mobile_number" type="string" required>
+  Recipient phone number (encrypted with AES256)
+</ParamField>
+
+<ParamField body="origin_mobile_number" type="string" required>
+  Sender phone number (encrypted with AES256)
+</ParamField>
+
+<ParamField body="payment_reference" type="string" required>
+  Payment reference number
+</ParamField>
+
+<ParamField body="date_pay" type="string" required>
+  Transaction date in ISO format
+</ParamField>
+
+<ParamField body="ipaddress" type="string" required>
+  Client IP address
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Search status message
+</ResponseField>
+
+<ResponseField name="data" type="array">
+  List of matching transactions
+</ResponseField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'api_mercantil_c2p_search')({
+  amount: 100.00,
+  destination_mobile_number: '584241513063',
+  origin_mobile_number: '584126935529',
+  payment_reference: '987',
+  date_pay: '2025-03-13',
+  ipaddress: '192.168.1.100'
+});
+```
+
+---
+
+### TED File Conciliation
+
+Retrieve and process TED (Electronic Data Transfer) files from Mercantil for account reconciliation.
+
+**Endpoint**: `api_mercantil`
+
+**Note**: This endpoint automatically:
+- Lists available TED files for the configured date range
+- Downloads and extracts .7z compressed files
+- Parses transaction details
+- Inserts records into PostgreSQL conciliation tables
+
+<ResponseField name="message" type="string">
+  Processing status message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code
+</ResponseField>
+
+<ResponseField name="fecha_reg" type="string">
+  Registration date from file
+</ResponseField>
+
+<ResponseField name="num_cta" type="string">
+  Account number
+</ResponseField>
+
+<ResponseField name="saldo_apertura" type="string">
+  Opening balance
+</ResponseField>
+
+<ResponseField name="monto_mov" type="number">
+  Transaction amount
+</ResponseField>
+
+<ResponseField name="tipo_op" type="string">
+  Operation type ("C" for credit, "D" for debit)
+</ResponseField>
+
+#### Example Response
+
+```json
+{
+  "message": "Proceso culminado",
+  "status": 200,
+  "fecha_reg": "20250313",
+  "num_cta": "01053000000012345678",
+  "saldo_apertura": "1000000",
+  "monto_mov": 150.00,
+  "tipo_op": "D"
+}
+```
+
+## Security Features
+
+### Encryption
+
+Sensitive data is encrypted using AES256 encryption:
+- CVV codes
+- Two-factor authentication codes
+- Customer identification numbers
+- Mobile phone numbers
+
+### Merchant Identification
+
+All requests include merchant credentials:
+- **integratorId**: Integration identifier (31)
+- **merchantId**: Merchant account ID (configured in environment)
+- **terminalId**: Terminal identifier (typically "tmt" or "abcde")
+
+## Error Handling
+
+All endpoints return standardized error responses:
+
+```json
+{
+  "message": "Error",
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "Detailed error description"
+  }
+}
+```
+
+## Environment Configuration
+
+Required configuration variables:
+- `merchantId`: Mercantil merchant identifier
+- `merchantId_ted`: TED-specific merchant identifier
+- `client_id`: IBM API Client ID
+- `clientidibmpm`: IBM PM Client ID
+- `cifr`: Primary encryption key
+- `cifr_ted`: TED encryption key
+
+## API Endpoints
+
+- **Sandbox**: `https://apimbu.mercantilbanco.com/mercantil-banco/sandbox/`
+- **Production**: `https://apimbu.mercantilbanco.com/mercantil-banco/prod/`
+
+## Implementation Notes
+
+- All monetary amounts are in VES (Venezuelan Bolívares)
+- Transaction type is always "compra" (purchase)
+- CORS is enabled with wildcard origin
+- File processing supports .7z compression with ISO-8859-1 encoding
+- Conciliation data is automatically stored in PostgreSQL tables
+
+## Source Code
+
+Implementation: `functions/banking/mercantil/api_mercantil.js`

@@ -1,0 +1,398 @@
+---
+title: 'Exchange Rates'
+description: 'API reference for currency exchange rate management and automatic updates'
+---
+
+## Overview
+
+The TMT Platform provides currency exchange rate functionality with support for automatic fetching from the Venezuelan Central Bank (BCV) and manual rate updates. Exchange rates are stored in Firestore with full history tracking.
+
+## Supported Currencies
+
+The system tracks exchange rates for:
+- **BS** (Venezuelan Bolívar) - Base currency (always 1.0)
+- **USD** (US Dollar)
+- **EUR** (Euro)
+
+---
+
+## Automatic Exchange Rate Update
+
+Automatically fetches current exchange rates from the Venezuelan Central Bank (BCV) website and updates the system.
+
+```javascript
+POST /exchange_rate
+```
+
+<ResponseField name="result" type="string">
+  Success message confirming the update
+</ResponseField>
+
+### Data Storage
+
+Exchange rates are stored in two locations:
+
+1. **Current rates**: `data/exchange_rates` document
+2. **Historical rates**: `data/exchange_rates/history` collection
+
+### Response Structure
+
+#### Example Response
+
+```json
+{
+  "result": "Actualizado . Ingresado"
+}
+```
+
+### Firestore Document Structure
+
+```javascript
+{
+  "last_update_type": "automatico",
+  "rates": {
+    "bs": 1,
+    "usd": 36.50,
+    "eur": 39.75
+  },
+  "date": {
+    "last_update": Timestamp
+  }
+}
+```
+
+### Implementation Details
+
+<AccordionGroup>
+  <Accordion title="How Automatic Fetching Works">
+    The function:
+    1. Connects to http://www.bcv.org.ve (Venezuelan Central Bank)
+    2. Extracts article content using `@extractus/article-extractor`
+    3. Parses HTML divs to extract EUR and USD rates
+    4. Cleans and converts string values to floats
+    5. Stores rates with timestamp in Firestore
+    6. Archives rates in history collection
+  </Accordion>
+
+  <Accordion title="Data Parsing Process">
+    ```javascript
+    // Extract EUR rate from div 3
+    let valores = value.content.split("<div>")
+    var strippedHtml = valores[3].replace(/<[^>]+>/g, '');
+    strippedHtml = strippedHtml.split("\n").join("");
+    dataexchange['eur'] = strippedHtml.trim();
+    dataexchange['eur'] = dataexchange['eur'].substring(dataexchange['eur'].length - 15);
+    dataexchange['eur'] = Number.parseFloat(dataexchange['eur'].replace(",","."));
+
+    // Extract USD rate from div 7
+    strippedHtml = valores[7].replace(/<[^>]+>/g, '');
+    strippedHtml = strippedHtml.split("\n").join("");
+    dataexchange['usd'] = strippedHtml.trim();
+    dataexchange['usd'] = dataexchange['usd'].substring(dataexchange['usd'].length - 15);
+    dataexchange['usd'] = Number.parseFloat(dataexchange['usd'].replace(",","."));
+    ```
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+  The function disables TLS certificate validation with `process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = 0`. This should only be used in development or when absolutely necessary.
+</Warning>
+
+### Usage Example
+
+```javascript
+const response = await fetch('https://your-project.cloudfunctions.net/exchange_rate', {
+  method: 'POST'
+});
+
+const result = await response.json();
+console.log(result.result); // "Actualizado . Ingresado"
+```
+
+---
+
+## Manual Exchange Rate Update
+
+Manually sets exchange rates for USD and EUR. Useful for custom rates or when automatic fetching is unavailable.
+
+```javascript
+POST /exchange_rate_manual
+```
+
+<ParamField body="params.eur" type="number" required>
+  Exchange rate for Euro (EUR) relative to Venezuelan Bolívar
+</ParamField>
+
+<ParamField body="params.usd" type="number" required>
+  Exchange rate for US Dollar (USD) relative to Venezuelan Bolívar
+</ParamField>
+
+<ResponseField name="result" type="string">
+  Success message with document IDs for the update and history entry
+</ResponseField>
+
+### Request Body Structure
+
+```javascript
+{
+  "params": {
+    "eur": 39.75,
+    "usd": 36.50
+  }
+}
+```
+
+### Example Request
+
+```javascript
+const response = await fetch('https://your-project.cloudfunctions.net/exchange_rate_manual', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    params: {
+      eur: 39.75,
+      usd: 36.50
+    }
+  })
+});
+
+const result = await response.json();
+console.log(result.result);
+// "act con el ID: undefined . Ingresado con el ID: abc123xyz ."
+```
+
+### Firestore Document Structure
+
+```javascript
+{
+  "last_update_type": "manual",
+  "rates": {
+    "bs": 1,
+    "usd": 36.50,
+    "eur": 39.75
+  },
+  "date": {
+    "last_update": Timestamp
+  }
+}
+```
+
+<Note>
+  Manual updates are marked with `last_update_type: "manual"` to distinguish them from automatic updates.
+</Note>
+
+---
+
+## Data Model
+
+### Current Exchange Rates
+
+Stored at: `data/exchange_rates`
+
+```typescript
+interface ExchangeRates {
+  last_update_type: 'automatico' | 'manual';
+  rates: {
+    bs: 1;  // Always 1 (base currency)
+    usd: number;
+    eur: number;
+  };
+  date: {
+    last_update: Timestamp;
+  };
+}
+```
+
+### Exchange Rate History
+
+Stored at: `data/exchange_rates/history/{documentId}`
+
+Each update creates a new history document with the same structure as current rates.
+
+---
+
+## Reading Exchange Rates
+
+To retrieve current exchange rates from your application:
+
+```javascript
+import { doc, getDoc } from 'firebase/firestore';
+
+const exchangeRatesRef = doc(db, 'data', 'exchange_rates');
+const snapshot = await getDoc(exchangeRatesRef);
+
+if (snapshot.exists()) {
+  const data = snapshot.data();
+  console.log('USD Rate:', data.rates.usd);
+  console.log('EUR Rate:', data.rates.eur);
+  console.log('Last Update:', data.date.last_update.toDate());
+  console.log('Update Type:', data.last_update_type);
+}
+```
+
+### Reading History
+
+```javascript
+import { collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
+
+const historyRef = collection(db, 'data', 'exchange_rates', 'history');
+const q = query(historyRef, orderBy('date.last_update', 'desc'), limit(10));
+const snapshot = await getDocs(q);
+
+snapshot.forEach(doc => {
+  const data = doc.data();
+  console.log(`[${data.date.last_update.toDate()}] USD: ${data.rates.usd}, EUR: ${data.rates.eur}`);
+});
+```
+
+---
+
+## Currency Conversion
+
+Example helper function to convert between currencies:
+
+```javascript
+function convertCurrency(amount, fromCurrency, toCurrency, rates) {
+  // Convert to BS first (base currency)
+  const amountInBS = amount * rates[fromCurrency];
+  
+  // Convert from BS to target currency
+  const convertedAmount = amountInBS / rates[toCurrency];
+  
+  return convertedAmount;
+}
+
+// Usage example
+const rates = {
+  bs: 1,
+  usd: 36.50,
+  eur: 39.75
+};
+
+// Convert 100 USD to EUR
+const eurAmount = convertCurrency(100, 'usd', 'eur', rates);
+console.log(`100 USD = ${eurAmount.toFixed(2)} EUR`);
+```
+
+---
+
+## Automation Recommendations
+
+### Scheduled Updates
+
+Set up a Cloud Scheduler job to automatically fetch rates daily:
+
+```yaml
+# Cloud Scheduler Configuration
+name: daily-exchange-rate-update
+schedule: "0 9 * * *"  # 9 AM daily
+timeZone: America/Caracas
+httpTarget:
+  uri: https://your-project.cloudfunctions.net/exchange_rate
+  httpMethod: POST
+```
+
+### Fallback Strategy
+
+Implement a fallback mechanism:
+
+```javascript
+async function updateExchangeRates() {
+  try {
+    // Try automatic update
+    await fetch('/exchange_rate', { method: 'POST' });
+    console.log('Automatic update successful');
+  } catch (error) {
+    console.error('Automatic update failed:', error);
+    
+    // Fallback: Use cached rates or manual update
+    console.log('Using cached rates or manual update');
+  }
+}
+```
+
+---
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Cache Rates" icon="database">
+    Cache exchange rates in your application to reduce Firestore reads
+  </Card>
+  
+  <Card title="Monitor Updates" icon="chart-line">
+    Set up alerts if exchange rates haven't updated in 24+ hours
+  </Card>
+  
+  <Card title="History Retention" icon="clock-rotate-left">
+    Implement cleanup for old history documents (keep last 90 days)
+  </Card>
+  
+  <Card title="Rate Validation" icon="shield-check">
+    Validate rates are within expected ranges before accepting updates
+  </Card>
+</CardGroup>
+
+---
+
+## Error Handling
+
+### Automatic Update Errors
+
+Common issues:
+- **BCV website unavailable** - The source website may be down
+- **HTML structure changed** - Parsing logic may need updates
+- **Network timeout** - Retry with exponential backoff
+- **TLS certificate issues** - Check certificate configuration
+
+### Manual Update Errors
+
+```javascript
+try {
+  await fetch('/exchange_rate_manual', {
+    method: 'POST',
+    body: JSON.stringify({
+      params: {
+        eur: 39.75,
+        usd: 36.50
+      }
+    })
+  });
+} catch (error) {
+  console.error('Manual update failed:', error);
+  // Handle error (show user message, retry, etc.)
+}
+```
+
+---
+
+## Security Considerations
+
+<Warning>
+  Ensure exchange rate update functions are protected:
+  - Use Firebase Authentication
+  - Implement rate limiting
+  - Restrict access to admin users only
+  - Validate input ranges for manual updates
+</Warning>
+
+```javascript
+// Example: Add authentication check
+exports.exchange_rate_manual = functions.https.onRequest(async (request, response) => {
+  // Verify authentication
+  const authToken = request.headers.authorization;
+  if (!authToken) {
+    return response.status(401).send('Unauthorized');
+  }
+  
+  // Validate rates are reasonable
+  const { eur, usd } = request.body.params;
+  if (usd < 1 || usd > 100 || eur < 1 || eur > 100) {
+    return response.status(400).send('Invalid exchange rates');
+  }
+  
+  // Proceed with update...
+});
+```

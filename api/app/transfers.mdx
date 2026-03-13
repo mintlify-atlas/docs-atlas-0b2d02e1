@@ -1,0 +1,625 @@
+---
+title: 'Mobile App Ticket Transfers'
+description: 'Transfer tickets between users with online and offline sync support'
+---
+
+## Overview
+
+The Ticket Transfer API enables users to transfer tickets to other registered users. The platform supports both online and offline transfer modes, with robust synchronization to prevent duplicate transfers and maintain ticket ownership integrity.
+
+## Transfer Ticket (Online)
+
+Transfer a ticket to another user with immediate online processing.
+
+```bash
+POST /app_transfer_tickets
+```
+
+### Request Body
+
+<ParamField body="email" type="string" required>
+  Email address of the recipient (must be a registered user)
+</ParamField>
+
+<ParamField body="ticket_id" type="string" required>
+  Unique identifier of the ticket to transfer
+</ParamField>
+
+<ParamField body="email_from" type="string" required>
+  Email address of the sender (current ticket owner)
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code
+  - 200: Transfer successful
+  - 400: Transfer failed (validation error or unregistered email)
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Response message indicating transfer status
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Indicates if the transfer was successful
+  </ResponseField>
+  
+  <ResponseField name="ticket" type="string">
+    Ticket ID that was transferred
+  </ResponseField>
+  
+  <ResponseField name="message" type="string">
+    Detailed message about the transfer result
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "email": "recipient@example.com",
+    "ticket_id": "evt_12345-tk001",
+    "email_from": "sender@example.com"
+  }
+}
+```
+
+### Example Response (Success)
+
+```json
+{
+  "message": "Ticket Transferido",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "ticket": "evt_12345-tk001",
+    "message": "Ticket Transferido"
+  }
+}
+```
+
+### Example Response (Email Not Validated)
+
+```json
+{
+  "message": "Email no validado",
+  "status": 400,
+  "data": {
+    "valido": false,
+    "message": "Email no validado"
+  }
+}
+```
+
+### Example Response (Email Not Registered)
+
+```json
+{
+  "message": "Email no registrado",
+  "status": 400,
+  "data": {
+    "valido": false,
+    "message": "Email no registrado"
+  }
+}
+```
+
+---
+
+## Transfer Ticket (Offline Mode)
+
+Transfer a ticket with offline sync capability. Prevents duplicate transfers when syncing.
+
+```bash
+POST /app_transfer_tickets_offline
+```
+
+### Request Body
+
+<ParamField body="email" type="string" required>
+  Recipient's email address
+</ParamField>
+
+<ParamField body="ticket_id" type="string" required>
+  Ticket identifier
+</ParamField>
+
+<ParamField body="email_from" type="string" required>
+  Sender's email address
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code
+  - 200: Transfer successful
+  - 400: Transfer failed (already synced, validation error, or unregistered email)
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Response message
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Transfer success indicator
+  </ResponseField>
+  
+  <ResponseField name="ticket" type="string">
+    Transferred ticket ID
+  </ResponseField>
+  
+  <ResponseField name="message" type="string">
+    Detailed status message
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "email": "recipient@example.com",
+    "ticket_id": "evt_12345-tk001",
+    "email_from": "sender@example.com"
+  }
+}
+```
+
+### Example Response (Already Synced)
+
+```json
+{
+  "message": "Ticket ya sincronizado",
+  "status": 400,
+  "data": {
+    "valido": false,
+    "message": "Ticket ya sincronizado"
+  }
+}
+```
+
+## Transfer Workflow
+
+### How Ticket Transfers Work
+
+1. **Validation**: System checks if recipient email is registered and validated
+2. **Ledger Update**: Adds transfer entry to ticket's audit trail (ledger)
+3. **Ownership Change**: Updates ticket's customer information to recipient
+4. **Database Sync**: Updates both Firestore and PostgreSQL databases
+5. **User Collections**: Updates ticket collections for both sender and recipient
+6. **Transfer Flag**: Marks ticket with transfer mode ("online" or "offline")
+
+### Transfer Ledger Entry
+
+Each transfer adds an entry to the ticket's ledger:
+
+```json
+{
+  "date": "2026-03-13T15:30:00Z",
+  "action": "transferred",
+  "metadata": {
+    "from_email": "sender@example.com",
+    "receive": "recipient@example.com"
+  }
+}
+```
+
+## Mobile App Integration
+
+### Transfer UI Component
+
+```jsx
+import React, { useState } from 'react'
+import { View, TextInput, Button, Alert } from 'react-native'
+
+function TicketTransferScreen({ ticket, userEmail, navigation }) {
+  const [recipientEmail, setRecipientEmail] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const handleTransfer = async () => {
+    if (!recipientEmail || !recipientEmail.includes('@')) {
+      Alert.alert('Error', 'Please enter a valid email address')
+      return
+    }
+
+    if (recipientEmail.toLowerCase() === userEmail.toLowerCase()) {
+      Alert.alert('Error', 'Cannot transfer to yourself')
+      return
+    }
+
+    Alert.alert(
+      'Confirm Transfer',
+      `Transfer ticket to ${recipientEmail}?\n\nThis action cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Transfer', onPress: executeTransfer }
+      ]
+    )
+  }
+
+  const executeTransfer = async () => {
+    setLoading(true)
+
+    try {
+      const response = await fetch('/app_transfer_tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          data: {
+            email: recipientEmail,
+            ticket_id: ticket.ticket_id,
+            email_from: userEmail
+          }
+        })
+      })
+
+      const result = await response.json()
+
+      if (result.data.valido) {
+        Alert.alert(
+          'Success',
+          'Ticket transferred successfully',
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
+        )
+      } else {
+        Alert.alert('Transfer Failed', result.data.message)
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Network error. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title}>Transfer Ticket</Text>
+      
+      <View style={styles.ticketInfo}>
+        <Text>Event: {ticket.event_name}</Text>
+        <Text>Seat: {ticket.seat_id}</Text>
+        <Text>Zone: {ticket.zone}</Text>
+      </View>
+
+      <TextInput
+        style={styles.input}
+        placeholder="Recipient's email"
+        value={recipientEmail}
+        onChangeText={setRecipientEmail}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        editable={!loading}
+      />
+
+      <Button
+        title={loading ? 'Transferring...' : 'Transfer Ticket'}
+        onPress={handleTransfer}
+        disabled={loading}
+      />
+    </View>
+  )
+}
+```
+
+### Offline Transfer Queue
+
+```javascript
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import NetInfo from '@react-native-community/netinfo'
+
+class OfflineTransferQueue {
+  static QUEUE_KEY = 'ticket_transfer_queue'
+
+  // Add transfer to offline queue
+  static async queueTransfer(transfer) {
+    const queue = await this.getQueue()
+    queue.push({
+      ...transfer,
+      timestamp: Date.now(),
+      synced: false
+    })
+    await AsyncStorage.setItem(this.QUEUE_KEY, JSON.stringify(queue))
+  }
+
+  // Get pending transfers
+  static async getQueue() {
+    const data = await AsyncStorage.getItem(this.QUEUE_KEY)
+    return data ? JSON.parse(data) : []
+  }
+
+  // Sync pending transfers when online
+  static async syncQueue() {
+    const netInfo = await NetInfo.fetch()
+    if (!netInfo.isConnected) {
+      return { success: false, reason: 'offline' }
+    }
+
+    const queue = await this.getQueue()
+    const pending = queue.filter(t => !t.synced)
+
+    if (pending.length === 0) {
+      return { success: true, synced: 0 }
+    }
+
+    let syncedCount = 0
+    const updatedQueue = []
+
+    for (const transfer of queue) {
+      if (transfer.synced) {
+        continue // Skip already synced
+      }
+
+      try {
+        const response = await fetch('/app_transfer_tickets_offline', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: transfer })
+        })
+
+        const result = await response.json()
+
+        if (result.data.valido) {
+          // Mark as synced, don't add back to queue
+          syncedCount++
+        } else {
+          // Keep in queue for retry
+          updatedQueue.push(transfer)
+        }
+      } catch (error) {
+        // Network error, keep in queue
+        updatedQueue.push(transfer)
+      }
+    }
+
+    await AsyncStorage.setItem(this.QUEUE_KEY, JSON.stringify(updatedQueue))
+
+    return { success: true, synced: syncedCount, pending: updatedQueue.length }
+  }
+
+  // Transfer with offline support
+  static async transferTicket(email, ticketId, emailFrom) {
+    const netInfo = await NetInfo.fetch()
+
+    if (netInfo.isConnected) {
+      // Online: immediate transfer
+      try {
+        const response = await fetch('/app_transfer_tickets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            data: { email, ticket_id: ticketId, email_from: emailFrom }
+          })
+        })
+
+        return await response.json()
+      } catch (error) {
+        // Network error, fall through to offline mode
+      }
+    }
+
+    // Offline: queue for later
+    await this.queueTransfer({
+      email,
+      ticket_id: ticketId,
+      email_from: emailFrom
+    })
+
+    return {
+      success: true,
+      offline: true,
+      message: 'Transfer queued. Will sync when online.'
+    }
+  }
+}
+```
+
+### Transfer History
+
+```jsx
+function TransferHistory({ userId }) {
+  const [transfers, setTransfers] = useState([])
+
+  useEffect(() => {
+    loadTransferHistory()
+  }, [userId])
+
+  const loadTransferHistory = async () => {
+    // Load tickets and filter for transferred ones
+    const response = await fetch('/app_list_tickets', {
+      method: 'POST',
+      body: JSON.stringify({ data: { userd_id: userId } })
+    })
+
+    const result = await response.json()
+
+    if (result.data.valido) {
+      const transferredTickets = result.data.tickets
+        .filter(ticket => ticket.transferred)
+        .map(ticket => {
+          // Find transfer entry in ledger
+          const transferEntry = ticket.ledger.find(
+            entry => entry.action === 'transferred'
+          )
+          return {
+            ticket_id: ticket.ticket_id,
+            event_name: ticket.event_name,
+            transfer_date: transferEntry?.date,
+            transfer_metadata: JSON.parse(transferEntry?.metadata || '{}'),
+            transfer_mode: ticket.transferred
+          }
+        })
+
+      setTransfers(transferredTickets)
+    }
+  }
+
+  return (
+    <View>
+      <Text style={styles.title}>Transfer History</Text>
+      {transfers.map(transfer => (
+        <View key={transfer.ticket_id} style={styles.transferCard}>
+          <Text>{transfer.event_name}</Text>
+          <Text>To: {transfer.transfer_metadata.receive}</Text>
+          <Text>Date: {formatDate(transfer.transfer_date)}</Text>
+          <Text>Mode: {transfer.transfer_mode}</Text>
+        </View>
+      ))}
+    </View>
+  )
+}
+```
+
+## Use Cases
+
+### Gift Tickets
+
+Transfer tickets as gifts:
+
+```javascript
+async function giftTicket(ticketId, recipientEmail, senderEmail, message) {
+  // Transfer ticket
+  const result = await fetch('/app_transfer_tickets', {
+    method: 'POST',
+    body: JSON.stringify({
+      data: {
+        email: recipientEmail,
+        ticket_id: ticketId,
+        email_from: senderEmail
+      }
+    })
+  })
+
+  if (result.data.valido) {
+    // Send gift notification
+    await sendGiftNotification(recipientEmail, senderEmail, message)
+  }
+
+  return result
+}
+```
+
+### Group Ticket Distribution
+
+Distribute multiple tickets to group members:
+
+```javascript
+async function distributeGroupTickets(tickets, recipients, senderEmail) {
+  const results = []
+
+  for (let i = 0; i < tickets.length && i < recipients.length; i++) {
+    const result = await fetch('/app_transfer_tickets', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          email: recipients[i],
+          ticket_id: tickets[i].ticket_id,
+          email_from: senderEmail
+        }
+      })
+    })
+
+    results.push({
+      recipient: recipients[i],
+      ticket: tickets[i].ticket_id,
+      success: result.data.valido
+    })
+  }
+
+  return results
+}
+```
+
+## Security Considerations
+
+### Transfer Validation
+
+1. **Email Verification**: Recipient must have a validated email account
+2. **Duplicate Prevention**: Offline mode checks if ticket already has transfer status
+3. **Ownership Verification**: Only current owner can transfer
+4. **Audit Trail**: All transfers logged in ticket ledger
+5. **Irreversible**: Transfers cannot be undone without admin intervention
+
+### Best Practices
+
+```javascript
+// Validate transfer before execution
+function validateTransfer(ticket, recipientEmail, senderEmail) {
+  const errors = []
+
+  if (ticket.transferred) {
+    errors.push('Ticket has already been transferred')
+  }
+
+  if (ticket.customer_email !== senderEmail) {
+    errors.push('You are not the owner of this ticket')
+  }
+
+  if (recipientEmail === senderEmail) {
+    errors.push('Cannot transfer to yourself')
+  }
+
+  if (!ticket.status) {
+    errors.push('Ticket is not active')
+  }
+
+  const eventDate = new Date(ticket.date_start)
+  if (eventDate < new Date()) {
+    errors.push('Event has already occurred')
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors
+  }
+}
+```
+
+## Error Handling
+
+Handle all transfer scenarios:
+
+```javascript
+async function handleTicketTransfer(email, ticketId, emailFrom) {
+  try {
+    const response = await fetch('/app_transfer_tickets', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: { email, ticket_id: ticketId, email_from: emailFrom }
+      })
+    })
+
+    const result = await response.json()
+
+    if (!result.data.valido) {
+      switch (result.data.message) {
+        case 'Email no registrado':
+          return {
+            error: 'Recipient email is not registered. Ask them to create an account first.'
+          }
+        case 'Email no validado':
+          return {
+            error: 'Recipient has not validated their email address.'
+          }
+        case 'Ticket ya sincronizado':
+          return {
+            error: 'This ticket has already been transferred.'
+          }
+        default:
+          return {
+            error: 'Transfer failed. Please try again.'
+          }
+      }
+    }
+
+    return { success: true, ticket: result.data.ticket }
+  } catch (error) {
+    return {
+      error: 'Network error. Check your connection and try again.'
+    }
+  }
+}
+```

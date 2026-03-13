@@ -1,0 +1,343 @@
+---
+title: 'Ticket Management'
+description: 'Lock, unlock, and manage ticket reservations'
+---
+
+## Overview
+
+The ticket management API handles temporary ticket reservations (locking) during the purchase flow. Tickets can be locked to prevent double-booking, unlocked when purchases are abandoned, and managed across online and offline channels.
+
+## Reservation Flow
+
+1. **Lock Tickets** - User selects tickets, system locks them with a timer
+2. **Purchase Window** - User has limited time to complete purchase
+3. **Unlock on Timeout** - Expired locks are automatically released
+4. **Unlock on Cancel** - User cancels selection, locks are released
+5. **Sell on Complete** - Purchase completes, tickets marked as sold
+
+## Endpoints
+
+### Lock Tickets
+
+`POST /tickets_lock`
+
+Temporarily reserve tickets for a user during the purchase process.
+
+<ParamField body="ticketd_reserved" type="array" required>
+  Array of ticket IDs to lock
+</ParamField>
+
+<ParamField body="reserved_time" type="number" required>
+  Lock duration in seconds (e.g., 300 for 5 minutes)
+</ParamField>
+
+**Validation:**
+
+The endpoint performs the following checks:
+1. Verifies all tickets have `status = true` (available)
+2. Checks tickets are not already in `tickets_blocked` table
+3. Returns list of unavailable tickets if any conflicts found
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_lock', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      ticketd_reserved: [
+        'JAOTIiQrtU1fMWZZY2IZ-abc123',
+        'JAOTIiQrtU1fMWZZY2IZ-def456'
+      ],
+      reserved_time: 300  // 5 minutes
+    }
+  })
+});
+```
+
+**Success Response:**
+
+```json
+{
+  "message": "Tickets blocked",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "tickets": [
+      "JAOTIiQrtU1fMWZZY2IZ-abc123",
+      "JAOTIiQrtU1fMWZZY2IZ-def456"
+    ]
+  }
+}
+```
+
+**Error Response (Tickets Unavailable):**
+
+```json
+{
+  "message": "Tickets no disponibles",
+  "status": 400,
+  "data": {
+    "valido": false,
+    "nodisponible": [
+      "JAOTIiQrtU1fMWZZY2IZ-abc123"
+    ]
+  }
+}
+```
+
+**Implementation Details:**
+
+See `tickets/tickets_generate.js:191-246`. The function:
+
+1. Validates ticket availability
+2. Checks for existing blocks
+3. Inserts records into `tickets_blocked` table with expiration time
+4. Calculates `locked_up` timestamp: `current_time + reserved_time`
+
+**Database Schema:**
+
+```sql
+tickets_blocked (
+  ticket_id VARCHAR PRIMARY KEY,
+  locked_up TIMESTAMP,
+  date_created TIMESTAMP
+)
+```
+
+---
+
+### Unlock Expired Tickets
+
+`POST /tickets_unlock`
+
+Remove all expired ticket locks (no parameters required).
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_unlock', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ data: {} })
+});
+```
+
+**Response:**
+
+```json
+{
+  "message": "Actualizado",
+  "status": 200,
+  "data": { "valido": true }
+}
+```
+
+**Implementation:**
+
+Deletes from `tickets_blocked` where `locked_up <= current_timestamp`.
+
+See `tickets/tickets_generate.js:248-257`
+
+**Automation:**
+
+This endpoint should be called periodically (e.g., every minute) via a scheduled function or cron job to automatically release expired reservations.
+
+---
+
+### Unlock Specific Tickets
+
+`POST /tickets_unlock_param`
+
+Manually unlock specific tickets (e.g., when user cancels selection).
+
+<ParamField body="ticketd_reserved" type="array" required>
+  Array of ticket IDs to unlock
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_unlock_param', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      ticketd_reserved: [
+        'JAOTIiQrtU1fMWZZY2IZ-abc123',
+        'JAOTIiQrtU1fMWZZY2IZ-def456'
+      ]
+    }
+  })
+});
+```
+
+**Response:**
+
+```json
+{
+  "message": "Actualizado",
+  "status": 200,
+  "data": { "valido": true }
+}
+```
+
+**Use Cases:**
+
+- User clicks "Cancel" during checkout
+- Payment fails or is declined
+- User closes browser/app during purchase
+- Admin needs to manually release stuck locks
+
+See `tickets/tickets_generate.js:277-292`
+
+---
+
+## Virtual Office Management
+
+Specialized endpoints for virtual (online) ticket sales offices.
+
+### List Virtual Office Tickets
+
+`POST /tickets_list_event_virtual`
+
+Retrieve all tickets for virtual office sales interface.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query
+</ParamField>
+
+**Implementation:**
+
+See `virtual_office/virtual_office.js:29-43`
+
+---
+
+### Lock Tickets (Virtual)
+
+`POST /tickets_lock_virtual`
+
+Identical to standard `tickets_lock` but dedicated for virtual office operations.
+
+<ParamField body="ticketd_reserved" type="array" required>
+  Array of ticket IDs to lock
+</ParamField>
+
+<ParamField body="reserved_time" type="number" required>
+  Lock duration in seconds
+</ParamField>
+
+**Implementation:**
+
+See `virtual_office/virtual_office.js:45-100`
+
+---
+
+### List Sales (Virtual)
+
+`POST /tickets_list_event_sales_virtual`
+
+Retrieve tickets with availability for virtual sales interface.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query
+</ParamField>
+
+**Features:**
+
+- Joins with blocking table
+- Computes real-time availability
+- Returns computed `status` and original `status_real`
+
+**SQL Query:**
+
+```sql
+SELECT 
+  id, color, event_description, event_id, seat_id,
+  CASE 
+    WHEN status_d THEN false 
+    WHEN status THEN true 
+    ELSE false 
+  END as status,
+  t.status_offline,
+  status as status_real,
+  t.ticket_id, zone, event_name, seat_row, ledger,
+  t.date_created, date_updated, date_end, date_start
+FROM tickets t 
+LEFT JOIN tickets_blocked tb ON t.id = tb.ticket_id
+WHERE event_id = '{event_id}'
+```
+
+See `virtual_office/virtual_office.js:102-118`
+
+---
+
+### Unlock Tickets (Virtual)
+
+`POST /tickets_unlock_param_virtual`
+
+Unlock specific tickets in virtual office.
+
+<ParamField body="ticketd_reserved" type="array" required>
+  Array of ticket IDs to unlock
+</ParamField>
+
+**Implementation:**
+
+See `virtual_office/virtual_office.js:120-135`
+
+---
+
+## Best Practices
+
+### Lock Duration
+
+Recommended lock durations:
+- **Quick checkout**: 3-5 minutes (180-300 seconds)
+- **Complex forms**: 5-10 minutes (300-600 seconds)
+- **Maximum**: 15 minutes (900 seconds)
+
+### Error Handling
+
+Always handle these scenarios:
+
+```javascript
+try {
+  const result = await lockTickets(ticketIds, 300);
+  
+  if (!result.data.valido) {
+    // Some tickets unavailable
+    const unavailable = result.data.nodisponible;
+    // Prompt user to select different tickets
+  }
+} catch (error) {
+  // Network or server error
+  // Release any partial locks
+  await unlockTickets(ticketIds);
+}
+```
+
+### Automatic Cleanup
+
+Implement a scheduled job to call `tickets_unlock` every 60 seconds:
+
+```javascript
+// Firebase Cloud Scheduler or similar
+exports.cleanupExpiredLocks = functions.pubsub
+  .schedule('every 1 minutes')
+  .onRun(async (context) => {
+    await fetch('/tickets_unlock', {
+      method: 'POST',
+      body: JSON.stringify({ data: {} })
+    });
+  });
+```
+
+---
+
+## Related Endpoints
+
+- [Ticket Generation](/api/events/tickets-generate) - Create and list tickets
+- [Offline Office](/api/events/offline-office) - Offline sales management
+- [Access Control](/api/events/access-control) - Entry scanning

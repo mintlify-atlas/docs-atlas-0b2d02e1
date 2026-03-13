@@ -1,0 +1,665 @@
+---
+title: 'Seats.io Integration'
+description: 'Complete API reference for Seats.io venue and event management integration'
+---
+
+## Overview
+
+The TMT Platform integrates with Seats.io to provide comprehensive seat mapping, event management, and booking functionality. All endpoints use the South America (SA) region and support CORS for cross-origin requests.
+
+## Authentication
+
+All Seats.io functions use the configured API key (`seatsio_dev` or `seatsio_prod`) and are authenticated via Firebase Functions.
+
+---
+
+## Events
+
+### Create Event
+
+Creates a new event in Seats.io based on an existing chart.
+
+```javascript
+POST /create_event_seatsio
+```
+
+<ParamField body="chart_id" type="string" required>
+  The ID of the chart (venue layout) to use for this event
+</ParamField>
+
+<ParamField body="event_id" type="string" required>
+  Unique identifier for the event
+</ParamField>
+
+<ParamField body="name_event" type="string" required>
+  Display name for the event
+</ParamField>
+
+<ParamField body="date_event" type="string" required>
+  Date of the event (ISO format recommended)
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.event" type="object">
+  The created event object from Seats.io
+</ResponseField>
+
+#### Example Request
+
+```javascript
+{
+  "data": {
+    "chart_id": "4d3f7b1e-8c9a-4f2d-b5e6-1a2b3c4d5e6f",
+    "event_id": "concert-2026-03-15",
+    "name_event": "Spring Concert 2026",
+    "date_event": "2026-03-15T20:00:00Z"
+  }
+}
+```
+
+#### Example Response
+
+```json
+{
+  "message": "Evento Creado en Seatsio",
+  "status": 200,
+  "data": {
+    "event": {
+      "id": "concert-2026-03-15",
+      "key": "concert-2026-03-15",
+      "name": "Spring Concert 2026",
+      "date": "2026-03-15T20:00:00Z",
+      "chartKey": "4d3f7b1e-8c9a-4f2d-b5e6-1a2b3c4d5e6f"
+    }
+  }
+}
+```
+
+---
+
+### List Events
+
+Retrieves all events from Seats.io.
+
+```javascript
+POST /list_event_seatsio
+```
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.events" type="array">
+  Array of all event objects
+</ResponseField>
+
+#### Example Response
+
+```json
+{
+  "message": "Listado de Eventos en Seatsio",
+  "status": 200,
+  "data": {
+    "events": [
+      {
+        "id": "event-1",
+        "key": "concert-2026-03-15",
+        "name": "Spring Concert 2026",
+        "chartKey": "chart-123"
+      }
+    ]
+  }
+}
+```
+
+---
+
+## Charts (Venues)
+
+### List Charts
+
+Retrieves all venue charts from Seats.io.
+
+```javascript
+POST /list_charts_seatsio
+```
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.charts" type="array">
+  Array of all chart objects representing venues
+</ResponseField>
+
+#### Example Response
+
+```json
+{
+  "message": "Listado de Venues en Seatsio",
+  "status": 200,
+  "data": {
+    "charts": [
+      {
+        "id": "4d3f7b1e-8c9a-4f2d-b5e6-1a2b3c4d5e6f",
+        "key": "main-theater",
+        "name": "Main Theater",
+        "status": "PUBLISHED"
+      }
+    ]
+  }
+}
+```
+
+---
+
+### List Chart Objects
+
+Retrieves a summary of all objects (seats, tables, etc.) in a chart grouped by category.
+
+```javascript
+POST /list_objects_charts_seatsio
+```
+
+<ParamField body="chart_id" type="string" required>
+  The ID of the chart to retrieve objects from
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.summary_object" type="object">
+  Summary of objects grouped by category labels
+</ResponseField>
+
+#### Example Request
+
+```javascript
+{
+  "data": {
+    "chart_id": "4d3f7b1e-8c9a-4f2d-b5e6-1a2b3c4d5e6f"
+  }
+}
+```
+
+---
+
+### Copy Chart
+
+Creates a copy of an existing chart.
+
+```javascript
+POST /copy_chart_seatsio
+```
+
+<ParamField body="chart_id" type="string" required>
+  The ID of the chart to copy
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.copy_chart" type="object">
+  The newly created chart object
+</ResponseField>
+
+#### Example Request
+
+```javascript
+{
+  "data": {
+    "chart_id": "4d3f7b1e-8c9a-4f2d-b5e6-1a2b3c4d5e6f"
+  }
+}
+```
+
+---
+
+### Add Tags to Chart
+
+Adds one or more tags to a chart for organization and filtering.
+
+```javascript
+POST /add_tags_to_chart_seatsio
+```
+
+<ParamField body="chart_id" type="string" required>
+  The ID of the chart to tag
+</ParamField>
+
+<ParamField body="tags" type="array" required>
+  Array of tag strings to add
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.tags" type="array">
+  Array of tags that were added
+</ResponseField>
+
+#### Example Request
+
+```javascript
+{
+  "data": {
+    "chart_id": "4d3f7b1e-8c9a-4f2d-b5e6-1a2b3c4d5e6f",
+    "tags": ["theater", "main-venue", "capacity-500"]
+  }
+}
+```
+
+---
+
+### Remove Tags from Chart
+
+Removes one or more tags from a chart.
+
+```javascript
+POST /remove_tags_from_chart_seatsio
+```
+
+<ParamField body="chart_id" type="string" required>
+  The ID of the chart to remove tags from
+</ParamField>
+
+<ParamField body="tags" type="array" required>
+  Array of tag strings to remove
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.tags" type="array">
+  Array of tags that were removed
+</ResponseField>
+
+---
+
+### Get Published Chart Version
+
+Retrieves the thumbnail of the published version of a chart.
+
+```javascript
+POST /published_charts_seatsio
+```
+
+<ParamField body="chart_id" type="string" required>
+  The ID of the chart
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.charts" type="object">
+  Published chart version data including thumbnail
+</ResponseField>
+
+---
+
+## Seat Booking
+
+### Hold Seats
+
+Temporarily holds seats for a specified duration (10 minutes by default). This prevents other users from booking these seats during checkout.
+
+```javascript
+POST /hold_seats_seatsio
+```
+
+<ParamField body="event_id" type="string" required>
+  The ID of the event
+</ParamField>
+
+<ParamField body="seats" type="array" required>
+  Array of seat IDs to hold
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.hold" type="object">
+  Hold confirmation object including hold token
+</ResponseField>
+
+#### Example Request
+
+```javascript
+{
+  "data": {
+    "event_id": "concert-2026-03-15",
+    "seats": ["A-1", "A-2", "A-3"]
+  }
+}
+```
+
+#### Example Response
+
+```json
+{
+  "message": "Asientos reservados correctamente",
+  "status": 200,
+  "data": {
+    "hold": {
+      "objects": ["A-1", "A-2", "A-3"],
+      "holdToken": "wvXbB9MlHt"
+    }
+  }
+}
+```
+
+<Note>
+  Hold tokens are created with a 10-minute expiration. After this time, seats are automatically released.
+</Note>
+
+---
+
+### Release Seats
+
+Releases held or booked seats, making them available for booking again.
+
+```javascript
+POST /release_seats_seatsio
+```
+
+<ParamField body="event_id" type="string" required>
+  The ID of the event
+</ParamField>
+
+<ParamField body="seats" type="array" required>
+  Array of seat IDs to release
+</ParamField>
+
+<ParamField body="hold_token" type="string" optional>
+  Hold token if releasing held seats. If provided, releases all objects associated with the token.
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.release" type="object">
+  Release confirmation object
+</ResponseField>
+
+#### Example Request
+
+```javascript
+{
+  "data": {
+    "event_id": "concert-2026-03-15",
+    "seats": ["A-1", "A-2", "A-3"],
+    "hold_token": "wvXbB9MlHt"
+  }
+}
+```
+
+---
+
+### Expire Hold Token
+
+Immediately expires a hold token, releasing all associated seats.
+
+```javascript
+POST /expire_hold_token_seatsio
+```
+
+<ParamField body="hold_token" type="object" required>
+  The hold token object to expire (must include `token` property)
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.hold_token" type="object">
+  The expired hold token
+</ResponseField>
+
+<ResponseField name="data.expired" type="boolean">
+  Confirmation that the token was expired
+</ResponseField>
+
+#### Example Request
+
+```javascript
+{
+  "data": {
+    "hold_token": {
+      "token": "wvXbB9MlHt"
+    }
+  }
+}
+```
+
+---
+
+### Book Seats
+
+Confirms a booking for held seats. Supports both normal seats and General Admission (GA) areas.
+
+```javascript
+POST /book_seats_seatsio
+```
+
+<ParamField body="event_id" type="string" required>
+  The ID of the event
+</ParamField>
+
+<ParamField body="seats" type="array" required>
+  Array of seat IDs (strings) or GA objects with `objectId` and `quantity`
+</ParamField>
+
+<ParamField body="hold_token" type="object" required>
+  The hold token object (must include `token` property) to confirm the booking
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data.booked" type="object">
+  Object containing booking results for normal seats and GA seats
+</ResponseField>
+
+<ResponseField name="data.booked.normalSeatsBooked" type="object">
+  Booking result for standard seats
+</ResponseField>
+
+<ResponseField name="data.booked.gaSeatsBooked" type="array">
+  Array of booking results for General Admission areas
+</ResponseField>
+
+<ResponseField name="data.summary" type="object">
+  Summary with counts of normal seats, GA seats, and total
+</ResponseField>
+
+#### Example Request (Mixed Seats)
+
+```javascript
+{
+  "data": {
+    "event_id": "concert-2026-03-15",
+    "seats": [
+      "A-1",
+      "A-2",
+      "A-3",
+      {
+        "objectId": "GA-1",
+        "quantity": 5
+      }
+    ],
+    "hold_token": {
+      "token": "wvXbB9MlHt"
+    }
+  }
+}
+```
+
+#### Example Response
+
+```json
+{
+  "message": "Asientos confirmados correctamente",
+  "status": 200,
+  "data": {
+    "booked": {
+      "normalSeatsBooked": {
+        "objects": ["A-1", "A-2", "A-3"]
+      },
+      "gaSeatsBooked": [
+        {
+          "objectId": "GA-1",
+          "quantity": 5,
+          "result": {}
+        }
+      ]
+    },
+    "event_id": "concert-2026-03-15",
+    "hold_token": {
+      "token": "wvXbB9MlHt"
+    },
+    "summary": {
+      "normalSeats": 3,
+      "gaSeats": 1,
+      "total": 4
+    }
+  }
+}
+```
+
+<Note>
+  The function automatically detects seat types:
+  - **String values** are treated as normal seats
+  - **Objects with `objectId` and `quantity`** are treated as General Admission
+</Note>
+
+---
+
+## Booking Flow
+
+Typical booking workflow:
+
+1. **List Events** - Get available events
+2. **Hold Seats** - Temporarily reserve seats (10 min expiration)
+3. **Process Payment** - Handle payment on your platform
+4. **Book Seats** - Confirm the booking with hold token
+5. **Or Release Seats** - If payment fails or user cancels
+
+```javascript
+// 1. Hold seats
+const holdResponse = await fetch('/hold_seats_seatsio', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      event_id: 'concert-2026-03-15',
+      seats: ['A-1', 'A-2']
+    }
+  })
+});
+
+const { hold_token } = await holdResponse.json();
+
+// 2. Process payment...
+
+// 3. Confirm booking
+await fetch('/book_seats_seatsio', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      event_id: 'concert-2026-03-15',
+      seats: ['A-1', 'A-2'],
+      hold_token: hold_token
+    }
+  })
+});
+```
+
+---
+
+## Error Handling
+
+All endpoints return errors with status 500 and error details:
+
+```json
+{
+  "error": "Error message",
+  "details": "Detailed error information from Seats.io API"
+}
+```
+
+Common errors:
+- **Invalid chart_id** - Chart does not exist
+- **Invalid event_id** - Event does not exist
+- **Seats already booked** - Seats are not available
+- **Invalid hold_token** - Token expired or invalid
+- **Rate limit exceeded** - Too many requests
+
+---
+
+## Region Configuration
+
+All functions use the South America (SA) region:
+
+```javascript
+const client = new SeatsioClient(Region.SA(), seatsio_dev);
+```
+
+For production deployments, ensure the `seatsio_prod` key is configured.

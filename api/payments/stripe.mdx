@@ -1,0 +1,325 @@
+---
+title: 'Stripe Payment API'
+description: 'Process international card payments through Stripe integration'
+---
+
+## Overview
+
+The Stripe Payment API enables international payment processing through Stripe's payment infrastructure. It supports creating payment intents, confirming payments, and handling webhooks for payment events.
+
+## Payment Methods
+
+The Stripe integration currently supports:
+- **Card Payments**: Credit and debit card processing
+
+## API Functions
+
+### Create Payment Intent
+
+Creates a Stripe Payment Intent that will be confirmed from the frontend.
+
+**Endpoint**: `stripe_create_payment_intent`
+
+<ParamField body="amount" type="number" required>
+  Payment amount in USD (will be converted to cents automatically)
+</ParamField>
+
+<ParamField body="currency" type="string" default="usd">
+  Three-letter ISO currency code (lowercase)
+</ParamField>
+
+<ParamField body="description" type="string">
+  Description of the payment (defaults to "Compra de tickets")
+</ParamField>
+
+<ParamField body="metadata" type="object">
+  Custom metadata to attach to the payment intent. Platform and timestamp are automatically added.
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  Indicates if the payment intent was created successfully
+</ResponseField>
+
+<ResponseField name="client_secret" type="string">
+  Client secret for confirming the payment on the frontend
+</ResponseField>
+
+<ResponseField name="payment_intent_id" type="string">
+  Unique identifier for the created payment intent
+</ResponseField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'stripe_create_payment_intent')({
+  amount: 25.50,
+  currency: 'usd',
+  description: 'Event ticket purchase',
+  metadata: {
+    event_id: 'evt_123',
+    user_id: 'user_456'
+  }
+});
+```
+
+#### Example Response
+
+```json
+{
+  "message": "Procesado",
+  "status": 200,
+  "data": {
+    "success": true,
+    "client_secret": "pi_3ABC123_secret_456XYZ",
+    "payment_intent_id": "pi_3ABC123"
+  }
+}
+```
+
+---
+
+### Confirm Payment
+
+Confirms a payment that has already been processed on the frontend.
+
+**Endpoint**: `stripe_confirm_payment`
+
+<ParamField body="payment_intent_id" type="string" required>
+  ID of the payment intent to confirm
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  Indicates if the payment was confirmed successfully
+</ResponseField>
+
+<ResponseField name="payment_intent" type="object">
+  Detailed payment intent information
+  
+  <ResponseField name="payment_intent.id" type="string">
+    Payment intent identifier
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.status" type="string">
+    Payment status (e.g., "succeeded", "pending")
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.amount" type="number">
+    Payment amount in original currency units
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.currency" type="string">
+    Payment currency code
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.created" type="number">
+    Unix timestamp of payment creation
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.payment_method" type="string">
+    Payment method ID used
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.charges" type="array">
+    Array of charge objects associated with the payment
+  </ResponseField>
+</ResponseField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'stripe_confirm_payment')({
+  payment_intent_id: 'pi_3ABC123'
+});
+```
+
+#### Example Response (Success)
+
+```json
+{
+  "message": "Procesado",
+  "status": 200,
+  "data": {
+    "success": true,
+    "payment_intent": {
+      "id": "pi_3ABC123",
+      "status": "succeeded",
+      "amount": 25.50,
+      "currency": "usd",
+      "created": 1678901234,
+      "payment_method": "pm_1DEF456",
+      "charges": []
+    }
+  }
+}
+```
+
+#### Example Response (Failed)
+
+```json
+{
+  "message": "Error en el Proceso",
+  "status": 400,
+  "error": "El pago no fue completado. Estado: requires_payment_method",
+  "data": {
+    "payment_intent": {
+      "id": "pi_3ABC123",
+      "status": "requires_payment_method"
+    }
+  }
+}
+```
+
+---
+
+### Get Payment Intent
+
+Retrieves information about a specific payment intent.
+
+**Endpoint**: `stripe_get_payment_intent`
+
+<ParamField body="payment_intent_id" type="string" required>
+  ID of the payment intent to retrieve
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  Indicates if the retrieval was successful
+</ResponseField>
+
+<ResponseField name="payment_intent" type="object">
+  Payment intent details
+  
+  <ResponseField name="payment_intent.id" type="string">
+    Payment intent identifier
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.status" type="string">
+    Current payment status
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.amount" type="number">
+    Payment amount in original currency units
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.currency" type="string">
+    Payment currency code
+  </ResponseField>
+  
+  <ResponseField name="payment_intent.metadata" type="object">
+    Custom metadata attached to the payment
+  </ResponseField>
+</ResponseField>
+
+#### Example Request
+
+```javascript
+const response = await httpsCallable(functions, 'stripe_get_payment_intent')({
+  payment_intent_id: 'pi_3ABC123'
+});
+```
+
+#### Example Response
+
+```json
+{
+  "message": "Procesado",
+  "status": 200,
+  "data": {
+    "success": true,
+    "payment_intent": {
+      "id": "pi_3ABC123",
+      "status": "succeeded",
+      "amount": 25.50,
+      "currency": "usd",
+      "metadata": {
+        "event_id": "evt_123",
+        "user_id": "user_456",
+        "platform": "TMT",
+        "timestamp": "2025-03-13T10:30:00.000Z"
+      }
+    }
+  }
+}
+```
+
+---
+
+### Webhook Handler
+
+Handles Stripe webhook events for automated payment processing.
+
+**Endpoint**: `stripe_webhook`
+
+**Note**: This endpoint is called directly by Stripe's servers and requires webhook signature verification.
+
+<ParamField header="stripe-signature" type="string" required>
+  Stripe webhook signature for verification
+</ParamField>
+
+<ParamField body="event" type="object" required>
+  Stripe event object containing payment information
+</ParamField>
+
+#### Supported Events
+
+- **payment_intent.succeeded**: Triggered when a payment is successfully completed
+- **payment_intent.payment_failed**: Triggered when a payment fails
+
+#### Configuration
+
+Set the `STRIPE_WEBHOOK_SECRET` environment variable with your webhook signing secret from Stripe Dashboard.
+
+#### Example Webhook Payload
+
+```json
+{
+  "type": "payment_intent.succeeded",
+  "data": {
+    "object": {
+      "id": "pi_3ABC123",
+      "amount": 2550,
+      "currency": "usd",
+      "status": "succeeded",
+      "metadata": {
+        "event_id": "evt_123",
+        "platform": "TMT"
+      }
+    }
+  }
+}
+```
+
+## Error Handling
+
+All endpoints return standardized error responses:
+
+```json
+{
+  "message": "Error en el Proceso",
+  "status": 400,
+  "error": "Error description"
+}
+```
+
+### Common Error Codes
+
+- **400**: Invalid request parameters
+- **500**: Internal server error or Stripe API error
+
+## Payment Flow
+
+1. **Create Payment Intent**: Call `stripe_create_payment_intent` with the payment amount
+2. **Collect Payment**: Use the `client_secret` on frontend to collect payment details
+3. **Confirm Payment**: Call `stripe_confirm_payment` to verify the payment status
+4. **Webhook Processing**: Stripe sends webhook events for payment state changes
+
+## Implementation Notes
+
+- All amounts are automatically converted to cents (smallest currency unit)
+- Currency codes must be lowercase
+- Payment method types are restricted to card payments
+- Metadata automatically includes platform identifier and timestamp
+- CORS is enabled for all endpoints with wildcard origin
+
+## Source Code
+
+Implementation: `functions/banking/stripe/api_stripe.js`

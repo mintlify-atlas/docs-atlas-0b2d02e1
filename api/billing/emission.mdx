@@ -1,0 +1,644 @@
+---
+title: "Billing Emission"
+description: "Generate and emit electronic invoices for orders and event expenses with automatic tax calculation"
+---
+
+## Overview
+
+The Billing Emission API enables automatic generation of electronic invoices (facturas electrónicas) for ticket sales and event expenses. The system handles multi-currency transactions, automatic tax calculations (IVA and IGTF), and integrates with external fiscal platforms for regulatory compliance.
+
+## Financial Data Flow
+
+```mermaid
+graph LR
+    A[Order/Expense] --> B[Invoice Generation]
+    B --> C[Tax Calculation]
+    C --> D[Currency Conversion]
+    D --> E[External API]
+    E --> F[Invoice Storage]
+    F --> G[Distribution]
+```
+
+### Key Components
+
+1. **Order Processing**: Converts ticket orders into billing documents
+2. **Expense Billing**: Creates invoices for event-related expenses
+3. **Tax Engine**: Automatically calculates IVA (16%) and IGTF (3%)
+4. **Multi-Currency**: Handles USD and BSD with real-time exchange rates
+5. **Regulatory Compliance**: Integrates with Venezuelan fiscal platforms
+
+---
+
+## Endpoints
+
+### Emit Invoice
+
+<CodeGroup>
+```javascript billing_emision
+POST /billing_emision
+```
+</CodeGroup>
+
+Emits an electronic invoice to the external fiscal API with pre-generated billing data.
+
+<ParamField body="body_emision" type="object" required>
+  Complete invoice document structure following Venezuelan fiscal standards
+  
+  <Expandable title="DocumentoElectronico structure">
+    <ParamField body="Encabezado" type="object" required>
+      Invoice header information
+      
+      <Expandable title="IdentificacionDocumento">
+        <ParamField body="TipoDocumento" type="string" required>
+          Document type code (e.g., "01" for invoice)
+        </ParamField>
+        <ParamField body="NumeroDocumento" type="string" required>
+          Sequential invoice number (8 digits, zero-padded)
+        </ParamField>
+        <ParamField body="FechaEmision" type="string" required>
+          Emission date in DD/MM/YYYY format
+        </ParamField>
+        <ParamField body="HoraEmision" type="string" required>
+          Emission time in hh:mm:ss a format
+        </ParamField>
+        <ParamField body="TipoDePago" type="string" required>
+          Payment type (e.g., "Inmediato")
+        </ParamField>
+        <ParamField body="Moneda" type="string" required>
+          Primary currency code ("BSD" for Bolívares)
+        </ParamField>
+      </Expandable>
+      
+      <Expandable title="Vendedor">
+        <ParamField body="codigo" type="string" required>
+          Seller code
+        </ParamField>
+        <ParamField body="nombre" type="string" required>
+          Seller name (box office or company name)
+        </ParamField>
+        <ParamField body="numCajero" type="string">
+          Cashier number
+        </ParamField>
+      </Expandable>
+      
+      <Expandable title="Comprador">
+        <ParamField body="TipoIdentificacion" type="string">
+          Buyer ID type (e.g., "V", "J", "E")
+        </ParamField>
+        <ParamField body="NumeroIdentificacion" type="string">
+          Buyer ID number
+        </ParamField>
+        <ParamField body="RazonSocial" type="string" required>
+          Buyer name or business name
+        </ParamField>
+        <ParamField body="Direccion" type="string">
+          Buyer address
+        </ParamField>
+        <ParamField body="Pais" type="string">
+          Country code (ISO 3166-1 alpha-2)
+        </ParamField>
+        <ParamField body="Telefono" type="array">
+          Array of phone numbers
+        </ParamField>
+        <ParamField body="Correo" type="array">
+          Array of email addresses
+        </ParamField>
+      </Expandable>
+      
+      <Expandable title="Totales">
+        <ParamField body="MontoGravadoTotal" type="string" required>
+          Total taxable amount (2 decimals)
+        </ParamField>
+        <ParamField body="MontoExentoTotal" type="string" required>
+          Total exempt amount (usually "0.00")
+        </ParamField>
+        <ParamField body="Subtotal" type="string" required>
+          Subtotal before taxes
+        </ParamField>
+        <ParamField body="TotalIVA" type="string" required>
+          Total IVA amount
+        </ParamField>
+        <ParamField body="TotalAPagar" type="string" required>
+          Final total to pay
+        </ParamField>
+        <ParamField body="MontoEnLetras" type="string" required>
+          Total amount in words (uppercase)
+        </ParamField>
+        <ParamField body="ImpuestosSubtotal" type="array" required>
+          Array of tax breakdowns (IVA, IGTF)
+        </ParamField>
+      </Expandable>
+      
+      <Expandable title="TotalesOtraMoneda">
+        <ParamField body="Moneda" type="string" required>
+          Secondary currency code ("USD")
+        </ParamField>
+        <ParamField body="TipoCambio" type="string" required>
+          Exchange rate (4 decimals)
+        </ParamField>
+        <ParamField body="MontoGravadoTotal" type="string" required>
+          Taxable amount in secondary currency
+        </ParamField>
+        <ParamField body="TotalAPagar" type="string" required>
+          Total to pay in secondary currency
+        </ParamField>
+        <ParamField body="ImpuestosSubtotal" type="array" required>
+          Tax breakdowns in secondary currency
+        </ParamField>
+      </Expandable>
+    </ParamField>
+    
+    <ParamField body="DetallesItems" type="array" required>
+      Array of line items (tickets or expenses)
+      
+      <Expandable title="Item fields">
+        <ParamField body="NumeroLinea" type="string" required>
+          Sequential line number
+        </ParamField>
+        <ParamField body="IndicadorBienoServicio" type="string" required>
+          "1" for goods, "2" for services
+        </ParamField>
+        <ParamField body="Descripcion" type="string" required>
+          Item description
+        </ParamField>
+        <ParamField body="Cantidad" type="string" required>
+          Quantity
+        </ParamField>
+        <ParamField body="UnidadMedida" type="string" required>
+          Unit of measure code (e.g., "4L" for service unit)
+        </ParamField>
+        <ParamField body="PrecioUnitario" type="string" required>
+          Unit price (subtotal, before taxes)
+        </ParamField>
+        <ParamField body="PrecioItem" type="string" required>
+          Line item subtotal
+        </ParamField>
+        <ParamField body="CodigoImpuesto" type="string" required>
+          Tax code ("G" for general IVA)
+        </ParamField>
+        <ParamField body="TasaIVA" type="string" required>
+          IVA rate ("16" for 16%)
+        </ParamField>
+        <ParamField body="ValorIVA" type="string" required>
+          IVA amount for this line
+        </ParamField>
+        <ParamField body="ValorTotalItem" type="string" required>
+          Total for this line (subtotal + IVA)
+        </ParamField>
+      </Expandable>
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  Indicates if the invoice was emitted successfully
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Response from external fiscal API
+  
+  <Expandable title="Response structure">
+    <ResponseField name="resultado" type="object">
+      <ResponseField name="numeroDocumento" type="string">
+        Generated invoice number
+      </ResponseField>
+      <ResponseField name="urlConsulta" type="string">
+        URL to view the invoice
+      </ResponseField>
+      <ResponseField name="codigoQR" type="string">
+        QR code for invoice validation
+      </ResponseField>
+    </ResponseField>
+    <ResponseField name="mensaje" type="string">
+      Status message from API
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="error" type="object">
+  Error details if emission failed
+  
+  <Expandable title="Error structure">
+    <ResponseField name="mensaje" type="string">
+      Error message
+    </ResponseField>
+    <ResponseField name="validaciones" type="array">
+      Array of validation errors
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### Generate Invoice from Expenses
+
+<CodeGroup>
+```javascript generateBillingFromExpenses
+POST /generateBillingFromExpenses
+```
+</CodeGroup>
+
+Generates and emits an invoice for event expenses. This endpoint handles the complete flow: data validation, invoice generation, external API emission, and database recording.
+
+<ParamField body="event_id" type="string" required>
+  ID of the event associated with the expenses
+</ParamField>
+
+<ParamField body="expense_type" type="string" required>
+  Type of expense being billed (e.g., "Production", "Marketing", "Venue")
+</ParamField>
+
+<ParamField body="currency" type="string" required>
+  Currency of the expense items ("USD" or "BSD")
+</ParamField>
+
+<ParamField body="items" type="array" required>
+  Array of expense items to bill
+  
+  <Expandable title="Item structure">
+    <ParamField body="name" type="string" required>
+      Name/description of the expense item
+    </ParamField>
+    <ParamField body="amount" type="number" required>
+      Total amount for this item (includes IVA, may include IGTF if USD)
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  Indicates if the invoice was generated and emitted successfully
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Success message
+</ResponseField>
+
+<ResponseField name="invoice_id" type="string">
+  Generated invoice document number
+</ResponseField>
+
+<ResponseField name="invoice_url" type="string">
+  URL to view/download the invoice
+</ResponseField>
+
+<ResponseField name="full_api_response" type="object">
+  Complete response from external fiscal API
+</ResponseField>
+
+---
+
+## Tax Calculation Logic
+
+### IVA (Value Added Tax)
+
+The system applies a **16% IVA** rate to all taxable amounts:
+
+```javascript
+const subtotal = 100.00;
+const iva = roundDecimals(subtotal * 0.16, 2); // 16.00
+const totalWithIVA = subtotal + iva; // 116.00
+```
+
+### IGTF (Large Financial Transactions Tax)
+
+For payments made in foreign currency (USD), a **3% IGTF** is applied:
+
+```javascript
+// Applied only to foreign currency payments
+if (currency === 'USD' && totalPaidInForeignCurrency > 0) {
+  const baseIGTF = Math.min(subtotalWithIVA, totalPaidInForeignCurrency);
+  const igtf = truncateDecimals(baseIGTF * 0.03, 2);
+}
+```
+
+**Important**: IGTF is **truncated** (not rounded) to 2 decimal places per fiscal regulations.
+
+### Multi-Currency Processing
+
+<Steps>
+  <Step title="Calculate USD amounts">
+    All calculations are performed in USD first for consistency
+  </Step>
+  <Step title="Apply taxes">
+    IVA (16%) and IGTF (3% if applicable) are calculated on USD amounts
+  </Step>
+  <Step title="Convert to BSD">
+    USD amounts are multiplied by the current exchange rate
+  </Step>
+  <Step title="Truncate decimals">
+    All BSD amounts are truncated to 2 decimal places
+  </Step>
+  <Step title="Verify totals">
+    Ensure subtotal + IVA + IGTF = total for both currencies
+  </Step>
+</Steps>
+
+---
+
+## Invoice Number Management
+
+The system maintains sequential invoice numbering using a transaction-safe counter:
+
+<CodeGroup>
+```javascript getNextInvoiceNumber
+// Located at: /data/invoice_counter
+const newInvoiceNumber = await db.runTransaction(async (transaction) => {
+  const counterDoc = await transaction.get(counterRef);
+  const lastNumber = counterDoc.data().last_number;
+  const newNumber = lastNumber + 1;
+  transaction.update(counterRef, { last_number: newNumber });
+  return newNumber;
+});
+
+// Returns: 12345
+// Formatted as: "00012345" (8 digits, zero-padded)
+```
+</CodeGroup>
+
+<Note>
+  The invoice counter is stored in Firestore at `/data/invoice_counter` and uses atomic transactions to prevent duplicate numbers.
+</Note>
+
+---
+
+## Helper Functions
+
+### generateBillingDataFromOrder
+
+Converts a ticket order into invoice data structure.
+
+**Parameters:**
+- `orderData` - Complete order object with tickets and transactions
+- `orderId` - Order document ID
+- `eventDetails` - Event information (title, date, etc.)
+- `portal` - Portal/box office information
+- `exchangeRate` - Current USD to BSD rate
+- `invoiceNumber` - Sequential invoice number
+
+**Returns:** Complete `DocumentoElectronico` object ready for API submission
+
+**Process:**
+1. Calculates subtotal by summing all ticket amounts
+2. Applies 16% IVA to subtotal
+3. Determines IGTF based on foreign currency payment methods (Zelle, Cash USD)
+4. Groups tickets by zone for line items
+5. Converts all amounts to both USD and BSD
+6. Formats amounts with proper truncation rules
+
+---
+
+### generateBillingDataFromExpenses
+
+Creates invoice data from event expense items.
+
+**Parameters:**
+- `expenseData` - Object containing expense details and items
+- `invoiceNumber` - Sequential invoice number
+- `clientData` - Client/buyer information
+- `exchangeRate` - Current exchange rate
+
+**Returns:** Complete invoice document structure
+
+**Process:**
+1. Sums all expense item amounts (already include taxes)
+2. Reverse-calculates subtotal by removing IGTF (if USD) and IVA
+3. Converts between USD and BSD as needed
+4. Maps each expense item to invoice line item
+5. Validates that sum of parts equals total
+
+---
+
+## Examples
+
+### Ticket Order Invoice
+
+<CodeGroup>
+```javascript Example Request
+// Automatic generation triggered by order completion
+// Internal function call:
+const billingData = generateBillingDataFromOrder(
+  orderData,
+  "ORD123456",
+  { title: "Concert 2024", venue: "National Theater" },
+  { name: "Main Box Office" },
+  42.50, // Exchange rate
+  12345  // Invoice number
+);
+
+const result = await emitirFacturaCore(billingData);
+```
+
+```json Example Response
+{
+  "success": true,
+  "data": {
+    "resultado": {
+      "numeroDocumento": "00012345",
+      "urlConsulta": "https://fiscal.example.com/invoice/00012345",
+      "codigoQR": "QR_CODE_DATA_HERE"
+    },
+    "mensaje": "Factura emitida exitosamente"
+  }
+}
+```
+</CodeGroup>
+
+### Event Expense Invoice
+
+<CodeGroup>
+```javascript Expense Request
+POST /generateBillingFromExpenses
+
+{
+  "data": {
+    "event_id": "EVT789",
+    "expense_type": "Production Costs",
+    "currency": "USD",
+    "items": [
+      {
+        "name": "Sound Equipment Rental",
+        "amount": 1500.00
+      },
+      {
+        "name": "Stage Setup",
+        "amount": 2000.00
+      },
+      {
+        "name": "Technical Staff",
+        "amount": 1200.00
+      }
+    ]
+  }
+}
+```
+
+```json Response
+{
+  "data": {
+    "success": true,
+    "message": "Factura emitida y registrada correctamente.",
+    "invoice_id": "00012346",
+    "invoice_url": "https://fiscal.example.com/invoice/00012346",
+    "full_api_response": {
+      "resultado": {
+        "numeroDocumento": "00012346",
+        "codigoQR": "..."
+      }
+    }
+  }
+}
+```
+</CodeGroup>
+
+---
+
+## Additional Endpoints
+
+### Annul Document
+
+<CodeGroup>
+```javascript anularDocumento
+POST /anularDocumento
+```
+</CodeGroup>
+
+Annuls a previously emitted invoice document.
+
+<ParamField body="numeroDocumento" type="string" required>
+  Invoice number to annul
+</ParamField>
+
+<ParamField body="motivo" type="string" required>
+  Reason for annulment
+</ParamField>
+
+---
+
+### Download Invoice File
+
+<CodeGroup>
+```javascript descargaArchivo
+POST /descargaArchivo
+```
+</CodeGroup>
+
+Downloads the PDF or XML file for an emitted invoice.
+
+<ParamField body="numeroDocumento" type="string" required>
+  Invoice number
+</ParamField>
+
+<ParamField body="formato" type="string" required>
+  File format ("PDF" or "XML")
+</ParamField>
+
+---
+
+### Check Document Status
+
+<CodeGroup>
+```javascript estadoDocumento
+POST /estadoDocumento
+```
+</CodeGroup>
+
+Checks the current status of an invoice in the fiscal system.
+
+<ParamField body="numeroDocumento" type="string" required>
+  Invoice number to check
+</ParamField>
+
+<ResponseField name="estado" type="string">
+  Document status ("EMITIDO", "ANULADO", etc.)
+</ResponseField>
+
+---
+
+### Send Invoice Email
+
+<CodeGroup>
+```javascript correoEnviar
+POST /correoEnviar
+```
+</CodeGroup>
+
+Sends the invoice to specified email addresses.
+
+<ParamField body="numeroDocumento" type="string" required>
+  Invoice number
+</ParamField>
+
+<ParamField body="correos" type="array" required>
+  Array of email addresses to send to
+</ParamField>
+
+---
+
+## Data Storage
+
+Successfully emitted invoices are stored in Firestore:
+
+**Collection:** `event_invoices`
+
+**Document ID:** Invoice number (e.g., "00012345")
+
+**Fields:**
+- `invoice_id` - Invoice document number
+- `event_id` - Associated event ID
+- `client_id` - Client/buyer ID
+- `expense_type` - Type of expense (for expense invoices)
+- `currency` - Currency used
+- `billed_items` - Array of items billed
+- `created_at` - Timestamp of creation
+- `api_response` - Full response from fiscal API
+- `status` - Invoice status ("EMITTED", "ANNULLED", etc.)
+
+---
+
+## Error Handling
+
+<Warning>
+  Common errors include:
+  - Missing required fields in buyer information
+  - Invalid tax calculations
+  - Duplicate invoice numbers (rare, but handled by transactions)
+  - External API connection failures
+  - Validation errors from fiscal platform
+</Warning>
+
+**Error Response Example:**
+
+```json
+{
+  "success": false,
+  "error": {
+    "mensaje": "Error en validación de datos",
+    "validaciones": [
+      "TipoIdentificacion es requerido",
+      "NumeroIdentificacion debe ser numérico"
+    ]
+  }
+}
+```
+
+---
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Tax Precision" icon="calculator">
+    Always use `truncateDecimals()` for BSD amounts and `roundDecimals()` for USD amounts to maintain fiscal compliance
+  </Card>
+  
+  <Card title="Exchange Rates" icon="dollar-sign">
+    Fetch fresh exchange rates from `/data/exchange_rates` for each invoice to ensure accuracy
+  </Card>
+  
+  <Card title="Error Recovery" icon="rotate">
+    Log full API responses including validation errors for debugging and audit trails
+  </Card>
+  
+  <Card title="Sequential Numbering" icon="list-ol">
+    Never manually assign invoice numbers - always use the atomic counter transaction
+  </Card>
+</CardGroup>

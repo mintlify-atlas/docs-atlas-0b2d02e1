@@ -1,0 +1,573 @@
+---
+title: 'Payment Processing'
+description: 'Complete guide to payment integration and transaction management'
+---
+
+## Overview
+
+The TMT Platform supports multiple payment methods and providers. This guide covers payment integration, transaction processing, and reconciliation.
+
+## Supported Payment Methods
+
+<CardGroup cols={2}>
+  <Card title="Stripe" icon="stripe">
+    Credit/debit cards via Stripe
+  </Card>
+  <Card title="Bank Transfer" icon="building-columns">
+    Direct bank transfers
+  </Card>
+  <Card title="Pago Móvil" icon="mobile">
+    Venezuelan mobile payments
+  </Card>
+  <Card title="Cash" icon="money-bill">
+    Offline cash payments
+  </Card>
+</CardGroup>
+
+## Stripe Integration
+
+Stripe is the primary payment processor for credit and debit card transactions.
+
+### Setup
+
+<Steps>
+  <Step title="Configure API Keys">
+    Set up your Stripe secret key in the configuration:
+
+    ```javascript
+    const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY;
+    const stripe = require('stripe')(STRIPE_SECRET_KEY);
+    ```
+
+    **Source**: `functions/banking/stripe/api_stripe.js:11-17`
+  </Step>
+
+  <Step title="Initialize Frontend">
+    Load Stripe.js on your frontend:
+
+    ```html
+    <script src="https://js.stripe.com/v3/"></script>
+    ```
+
+    ```javascript
+    const stripe = Stripe('pk_test_your_publishable_key');
+    const elements = stripe.elements();
+    const cardElement = elements.create('card');
+    cardElement.mount('#card-element');
+    ```
+  </Step>
+</Steps>
+
+### Creating a Payment Intent
+
+<Steps>
+  <Step title="Request Payment Intent">
+    Create a payment intent from your backend:
+
+    ```javascript
+    const response = await fetch('https://your-api/stripe_create_payment_intent', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        data: {
+          amount: 150.00, // Amount in dollars
+          currency: 'usd',
+          description: 'VIP Ticket - Summer Festival 2026',
+          metadata: {
+            event_id: 'event_123',
+            event_name: 'Summer Festival 2026',
+            customer_email: 'customer@example.com',
+            ticket_ids: 'event_123-ticket_456,event_123-ticket_457'
+          }
+        }
+      })
+    });
+
+    const result = await response.json();
+    ```
+
+    **Request Data**:
+    - `amount`: Transaction amount in dollars (converted to cents automatically)
+    - `currency`: 'usd' or other supported currencies
+    - `description`: Transaction description
+    - `metadata`: Additional data for tracking
+
+    **Response**:
+    ```javascript
+    {
+      "message": "Procesado",
+      "status": 200,
+      "data": {
+        "success": true,
+        "client_secret": "pi_abc123_secret_xyz789",
+        "payment_intent_id": "pi_abc123"
+      }
+    }
+    ```
+
+    **Source**: `functions/banking/stripe/api_stripe.js:23-77`
+  </Step>
+
+  <Step title="Confirm Payment on Frontend">
+    Use the client secret to complete payment:
+
+    ```javascript
+    const clientSecret = result.data.client_secret;
+
+    const {error, paymentIntent} = await stripe.confirmCardPayment(
+      clientSecret,
+      {
+        payment_method: {
+          card: cardElement,
+          billing_details: {
+            name: 'John Customer',
+            email: 'customer@example.com',
+            phone: '+1234567890'
+          }
+        }
+      }
+    );
+
+    if (error) {
+      // Payment failed
+      console.error('Payment error:', error.message);
+      showError(error.message);
+    } else if (paymentIntent.status === 'succeeded') {
+      // Payment successful
+      console.log('Payment succeeded:', paymentIntent.id);
+      proceedWithOrder(paymentIntent.id);
+    }
+    ```
+  </Step>
+
+  <Step title="Verify Payment on Backend">
+    Always verify payment status server-side:
+
+    ```javascript
+    const verifyResponse = await fetch('https://your-api/stripe_confirm_payment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        data: {
+          payment_intent_id: paymentIntent.id
+        }
+      })
+    });
+
+    const verification = await verifyResponse.json();
+
+    if (verification.data.success && 
+        verification.data.payment_intent.status === 'succeeded') {
+      // Payment verified, create order
+      await createOrder({
+        payment_intent_id: paymentIntent.id,
+        amount: verification.data.payment_intent.amount,
+        // ... other order data
+      });
+    }
+    ```
+
+    **Response**:
+    ```javascript
+    {
+      "message": "Procesado",
+      "status": 200,
+      "data": {
+        "success": true,
+        "payment_intent": {
+          "id": "pi_abc123",
+          "status": "succeeded",
+          "amount": 150.00,
+          "currency": "usd",
+          "created": 1678901234,
+          "payment_method": "pm_xyz789",
+          "charges": [...]
+        }
+      }
+    }
+    ```
+
+    **Source**: `functions/banking/stripe/api_stripe.js:83-143`
+  </Step>
+</Steps>
+
+<Warning>
+  Never trust frontend payment confirmation alone. Always verify payment status on your backend before creating orders or delivering tickets.
+</Warning>
+
+### Webhook Integration
+
+Receive real-time payment updates from Stripe:
+
+<Steps>
+  <Step title="Configure Webhook Endpoint">
+    Set up a webhook endpoint in your Stripe dashboard pointing to:
+    ```
+    https://your-api/stripe_webhook
+    ```
+  </Step>
+
+  <Step title="Handle Webhook Events">
+    Process payment events:
+
+    ```javascript
+    // Automatically called by Stripe
+    // Source: functions/banking/stripe/api_stripe.js:149-186
+
+    // Handled events:
+    // - payment_intent.succeeded: Payment completed
+    // - payment_intent.payment_failed: Payment failed
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  Webhooks provide a reliable way to handle payment events even if the user closes their browser. Always implement webhook handling for production systems.
+</Note>
+
+## Bank Transfer Integration
+
+Handle traditional bank transfers:
+
+### Processing Bank Transfers
+
+```javascript
+const transaction = {
+  amount: 200.00,
+  amount_currency: "USD",
+  amount_exchange: 200.00,
+  amount_exchange_rate: 1.0,
+  custody_account: {
+    id: "custody_main",
+    name: "Main Business Account",
+    account_number: "1234567890"
+  },
+  payment_id: "bank_transfer",
+  payment_name: "Bank Transfer",
+  payment_data: {
+    bank: "Bank of America",
+    account_number: "****5678", // Last 4 digits only
+    reference_number: "REF20260313001"
+  },
+  status: true,
+  point_sale_tmt: false
+};
+```
+
+### Manual Verification
+
+Bank transfers require manual verification:
+
+<Steps>
+  <Step title="Customer Submits Transfer">
+    Customer provides:
+    - Transfer receipt/proof
+    - Reference number
+    - Transfer date and time
+    - Amount transferred
+  </Step>
+
+  <Step title="Admin Verification">
+    Admin team:
+    - Verifies bank statement
+    - Confirms reference number
+    - Validates amount
+  </Step>
+
+  <Step title="Order Confirmation">
+    Once verified:
+    - Mark transaction as confirmed
+    - Process order
+    - Deliver tickets
+  </Step>
+</Steps>
+
+## Pago Móvil (Venezuela)
+
+Venezuelan mobile payment system integration:
+
+### Payment Flow
+
+```javascript
+const pagoMovilTransaction = {
+  amount: 200.00,
+  amount_currency: "VEF",
+  amount_exchange: 8000.00, // Amount in Venezuelan Bolivares
+  amount_exchange_rate: 40.0, // Current USD to VEF rate
+  custody_account: {
+    id: "custody_venezuela",
+    name: "Venezuela Operations Account",
+    account_number: "VE12345678901234567890"
+  },
+  payment_id: "pago_movil",
+  payment_name: "Pago Móvil",
+  payment_data: {
+    bank: "Banco de Venezuela",
+    phone: "+58412345678", // Sender's phone
+    reference_number: "PM20260313001"
+  },
+  status: true,
+  point_sale_tmt: false
+};
+```
+
+### Supported Banks
+
+The platform integrates with multiple Venezuelan banks:
+
+- **Banco de Venezuela**: `functions/banking/bancodevenezuela/check_pagomovil.js`
+- **Bancamiga**: `functions/banking/bancamiga/check_pagomovil.js`
+- **Mercantil**: `functions/banking/mercantil/api_mercantil.js`
+
+<Note>
+  Pago Móvil transactions are verified through bank APIs. Ensure proper API credentials are configured for each bank.
+</Note>
+
+## Custody Accounts
+
+Custody accounts hold funds until they're distributed:
+
+### Creating Custody Account Transactions
+
+```javascript
+// Automatically created during order processing
+await db.collection('custody_accounts')
+  .doc(custody_account_id)
+  .collection('transactions')
+  .add({
+    amount: 200.00,
+    amount_type: 'payment',
+    order_transaction_id: 'transaction_123',
+    client_id: 'client_abc',
+    client_name: 'Doe Events LLC',
+    event_id: 'event_123',
+    event_name: 'Summer Festival',
+    payment_id: 'stripe',
+    payment_name: 'Credit Card',
+    date: {
+      created: Timestamp.now(),
+      updated: Timestamp.now()
+    },
+    status: true
+  });
+```
+
+**Source**: `functions/transactions/transactions.js:60-63`
+
+## Transaction Lifecycle
+
+<Steps>
+  <Step title="Transaction Creation">
+    Transaction record is created when order is processed:
+
+    ```javascript
+    const transactionRecord = {
+      amount: 200.00,
+      client_id: 'client_abc',
+      client_name: 'Doe Events LLC',
+      event_id: 'event_123',
+      event_name: 'Summer Festival',
+      office_id: 'office_456',
+      office_name: 'Main Office',
+      order_id: 'order_789',
+      payment_id: 'stripe',
+      payment_name: 'Credit Card',
+      payment_data: {...},
+      custody_account: {...},
+      amount_currency: 'USD',
+      amount_exchange: 200.00,
+      amount_exchange_rate: 1.0,
+      status: true,
+      date: {
+        created: Timestamp.now(),
+        updated: Timestamp.now()
+      }
+    };
+    ```
+
+    **Source**: `functions/transactions/transactions.js:31-80`
+  </Step>
+
+  <Step title="Custody Account Update">
+    Funds are added to custody account for holding
+  </Step>
+
+  <Step title="Cost Distribution">
+    Revenue is split according to financial configuration:
+    - Fixed costs paid first
+    - Variable costs split by percentage
+    - Payout records created
+  </Step>
+
+  <Step title="Payout Processing">
+    Funds are distributed to stakeholders:
+    - TMT platform fees
+    - Event organizer revenue
+    - Third-party costs
+  </Step>
+</Steps>
+
+## Payment Reconciliation
+
+Reconcile payments with bank statements:
+
+### Conciliation Process
+
+```javascript
+const response = await fetch('https://your-api/for_conciliation', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      idorder_id: 'order_789',
+      customer_email: 'customer@example.com',
+      event_id: 'event_123',
+      order_payout: {...},
+      transaction: {...}
+    }
+  })
+});
+```
+
+This is automatically called for point-of-sale TMT transactions.
+
+**Source**: `functions/orders/order.js:395-398`
+
+## Multi-Currency Support
+
+Handle transactions in different currencies:
+
+### Currency Conversion
+
+```javascript
+const transaction = {
+  amount: 200.00, // Original amount in USD
+  amount_currency: "VEF", // Target currency
+  amount_exchange: 8000.00, // Converted amount
+  amount_exchange_rate: 40.0, // USD to VEF rate
+  // ...
+};
+```
+
+### Exchange Rate Management
+
+```javascript
+// Store exchange rate with order
+const orderData = {
+  amount: 200.00,
+  exchange_rate: 40.0, // Current rate at time of purchase
+  // ...
+};
+```
+
+**Source**: `functions/orders/order.js:97`
+
+## Payout Management
+
+### Viewing Payout Status
+
+```javascript
+const response = await fetch('https://your-api/split_payout', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      event_id: 'event_123',
+      from: '2026-07-01T00:00:00Z',
+      to: '2026-07-31T23:59:59Z'
+    }
+  })
+});
+
+const result = await response.json();
+console.log('Fixed costs (USD):', result.data.total_cost_fijo);
+console.log('Fixed costs (VEF):', result.data.total_cost_fijo_VEF);
+console.log('Paid out (USD):', result.data.total_cost_fijo_pagado);
+console.log('Pending (USD):', result.data.total_cost_fijo_nopagado);
+```
+
+**Source**: `functions/orders/order.js:652-843`
+
+### Marking Payments Complete
+
+```javascript
+const response = await fetch('https://your-api/invoice_payout_status', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      event_id: 'event_123',
+      from: '2026-07-01T00:00:00Z',
+      to: '2026-07-31T23:59:59Z',
+      reference_number: 'PAYOUT20260313001',
+      usd: true, // Mark USD payments as paid
+      vef: false // Don't mark VEF payments
+    }
+  })
+});
+```
+
+**Source**: `functions/orders/order.js:845-884`
+
+## Best Practices
+
+1. **Always Verify**: Never trust client-side payment confirmation
+2. **Use Webhooks**: Implement Stripe webhooks for reliable payment tracking
+3. **Store Metadata**: Include order and event information in payment metadata
+4. **Handle Errors**: Implement proper error handling for payment failures
+5. **Log Everything**: Maintain detailed transaction logs
+6. **Secure Keys**: Never expose secret keys in frontend code
+7. **Currency Precision**: Use proper decimal handling for currency amounts
+8. **Reconciliation**: Regularly reconcile platform records with bank statements
+
+<Tip>
+  For production environments, implement idempotency keys in payment requests to prevent duplicate charges.
+</Tip>
+
+## Error Handling
+
+### Common Payment Errors
+
+| Error Code | Description | Action |
+|------------|-------------|--------|
+| card_declined | Card was declined | Request different payment method |
+| insufficient_funds | Insufficient funds | Request different payment method |
+| expired_card | Card has expired | Update card information |
+| incorrect_cvc | Incorrect CVC code | Re-enter card details |
+| processing_error | Payment processor error | Retry or contact support |
+
+### Example Error Handler
+
+```javascript
+try {
+  const {error, paymentIntent} = await stripe.confirmCardPayment(clientSecret, {...});
+  
+  if (error) {
+    switch(error.code) {
+      case 'card_declined':
+        showError('Your card was declined. Please use a different card.');
+        break;
+      case 'insufficient_funds':
+        showError('Insufficient funds. Please use a different payment method.');
+        break;
+      default:
+        showError('Payment failed: ' + error.message);
+    }
+  }
+} catch (err) {
+  console.error('Payment error:', err);
+  showError('An unexpected error occurred. Please try again.');
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Ticket Sales" icon="ticket" href="/guides/ticket-sales">
+    Complete the sales workflow
+  </Card>
+  <Card title="Access Control" icon="shield-check" href="/guides/access-control">
+    Validate tickets at event entry
+  </Card>
+</CardGroup>

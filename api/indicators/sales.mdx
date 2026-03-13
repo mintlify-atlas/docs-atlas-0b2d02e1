@@ -1,0 +1,507 @@
+---
+title: 'Sales Analytics Indicators'
+description: 'Track sales performance, ticket metrics, and revenue analytics across events and offices'
+---
+
+## Overview
+
+The Sales Analytics API provides comprehensive insights into ticket sales, revenue distribution, and office performance. These endpoints enable real-time tracking of sales metrics, seat allocation, and revenue breakdowns across multiple currencies and time periods.
+
+## Total Sales
+
+Retrieve total sales aggregated by date within a specified time range.
+
+```bash
+POST /total_sales
+```
+
+### Request Body
+
+<ParamField body="event_id" type="string" optional>
+  Filter sales by specific event ID
+</ParamField>
+
+<ParamField body="from" type="string" optional>
+  Start date for the query range (YYYY-MM-DD format)
+</ParamField>
+
+<ParamField body="to" type="string" optional>
+  End date for the query range (YYYY-MM-DD format)
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Response message
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="totales_date" type="array">
+    Array of daily sales totals
+    <ResponseField name="date" type="string">
+      Date of sales (YYYY-MM-DD)
+    </ResponseField>
+    <ResponseField name="total" type="number">
+      Total amount for that date
+    </ResponseField>
+  </ResponseField>
+  
+  <ResponseField name="totales" type="number">
+    Grand total of all sales in the period
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "event_id": "evt_12345",
+    "from": "2026-01-01",
+    "to": "2026-03-13"
+  }
+}
+```
+
+### Example Response
+
+```json
+{
+  "message": "Total Ventas",
+  "status": 200,
+  "data": {
+    "totales_date": [
+      {
+        "date": "2026-01-15",
+        "total": 25000.50
+      },
+      {
+        "date": "2026-01-16",
+        "total": 32500.75
+      }
+    ],
+    "totales": 57501.25
+  }
+}
+```
+
+---
+
+## Total Sales by Client
+
+Retrieve sales data filtered by client ID and date range.
+
+```bash
+POST /total_sales_client
+```
+
+### Request Body
+
+<ParamField body="client_id" type="string" required>
+  Client ID to filter sales
+</ParamField>
+
+<ParamField body="from" type="string" optional>
+  Start date for the query range (YYYY-MM-DD format)
+</ParamField>
+
+<ParamField body="to" type="string" optional>
+  End date for the query range (YYYY-MM-DD format)
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="totales_date" type="array">
+    Daily sales totals for the client
+  </ResponseField>
+  <ResponseField name="totales" type="number">
+    Total sales amount for the client
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "client_id": "client_abc123",
+    "from": "2026-01-01",
+    "to": "2026-03-13"
+  }
+}
+```
+
+---
+
+## Tickets Sold Count
+
+Get the total number of tickets sold for an event or time period.
+
+```bash
+POST /number_tickets_sold
+```
+
+### Request Body
+
+<ParamField body="event_id" type="string" optional>
+  Event ID to filter tickets
+</ParamField>
+
+<ParamField body="from" type="string" optional>
+  Start date (YYYY-MM-DD)
+</ParamField>
+
+<ParamField body="to" type="string" optional>
+  End date (YYYY-MM-DD)
+</ParamField>
+
+### Response
+
+<ResponseField name="data" type="object">
+  <ResponseField name="sold" type="array">
+    <ResponseField name="seats_sold" type="number">
+      Total number of tickets sold
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Response
+
+```json
+{
+  "message": "Datos cantidad de tickets vendidos",
+  "status": 200,
+  "data": {
+    "sold": [
+      {
+        "seats_sold": 3542
+      }
+    ]
+  }
+}
+```
+
+---
+
+## Tickets Available vs Sold
+
+Compare total available seats against tickets sold with percentage metrics.
+
+```bash
+POST /number_tickets_vs_sold
+```
+
+### Request Body
+
+<ParamField body="event_id" type="string" required>
+  Event ID to analyze
+</ParamField>
+
+<ParamField body="from" type="string" optional>
+  Start date (YYYY-MM-DD)
+</ParamField>
+
+<ParamField body="to" type="string" optional>
+  End date (YYYY-MM-DD)
+</ParamField>
+
+### Response
+
+<ResponseField name="data" type="object">
+  <ResponseField name="sold" type="array">
+    <ResponseField name="seats_allocated" type="number">
+      Total seats available for the event
+    </ResponseField>
+    <ResponseField name="seats_sold" type="number">
+      Number of tickets sold
+    </ResponseField>
+    <ResponseField name="percentage_sold" type="number">
+      Percentage of seats sold (0-100)
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Response
+
+```json
+{
+  "message": "Datos cantidad de tickets vs tickets vendidos",
+  "status": 200,
+  "data": {
+    "sold": [
+      {
+        "seats_allocated": 5000,
+        "seats_sold": 3542,
+        "percentage_sold": 70.84
+      }
+    ]
+  }
+}
+```
+
+---
+
+## Sales by Office
+
+Analyze ticket sales performance by box office location.
+
+```bash
+POST /sold_by_office
+```
+
+### Request Body
+
+<ParamField body="event_id" type="string" optional>
+  Filter by event ID
+</ParamField>
+
+<ParamField body="from" type="string" optional>
+  Start date (YYYY-MM-DD)
+</ParamField>
+
+<ParamField body="to" type="string" optional>
+  End date (YYYY-MM-DD)
+</ParamField>
+
+### Response
+
+<ResponseField name="data" type="object">
+  <ResponseField name="office_sold" type="array">
+    Array of office sales data
+    <ResponseField name="event_id" type="string">
+      Event identifier
+    </ResponseField>
+    <ResponseField name="office_name" type="string">
+      Name of the box office
+    </ResponseField>
+    <ResponseField name="total_sales" type="number">
+      Number of tickets sold
+    </ResponseField>
+    <ResponseField name="total_amount" type="number">
+      Total revenue from this office
+    </ResponseField>
+    <ResponseField name="event_name" type="string">
+      Event name
+    </ResponseField>
+  </ResponseField>
+  <ResponseField name="total_tickets" type="number">
+    Sum of all tickets sold across offices
+  </ResponseField>
+  <ResponseField name="total_amount" type="number">
+    Sum of all revenue across offices
+  </ResponseField>
+</ResponseField>
+
+### Example Response
+
+```json
+{
+  "message": "Datos cantidad de tickets vendidos por taquillas",
+  "status": 200,
+  "data": {
+    "office_sold": [
+      {
+        "event_id": "evt_12345",
+        "office_name": "Main Box Office",
+        "total_sales": 1250,
+        "total_amount": 62500.00,
+        "event_name": "Concert 2026"
+      },
+      {
+        "event_id": "evt_12345",
+        "office_name": "Online Sales",
+        "total_sales": 2292,
+        "total_amount": 114600.00,
+        "event_name": "Concert 2026"
+      }
+    ],
+    "total_tickets": 3542,
+    "total_amount": 177100.00
+  }
+}
+```
+
+---
+
+## Sales by Currency (USD/VEF)
+
+Breakdown of sales by currency type across offices.
+
+```bash
+POST /sold_by_usbs
+```
+
+### Request Body
+
+<ParamField body="event_id" type="string" optional>
+  Filter by event ID
+</ParamField>
+
+<ParamField body="from" type="string" optional>
+  Start date (YYYY-MM-DD)
+</ParamField>
+
+<ParamField body="to" type="string" optional>
+  End date (YYYY-MM-DD)
+</ParamField>
+
+### Response
+
+<ResponseField name="data" type="object">
+  <ResponseField name="office_sold" type="array">
+    <ResponseField name="event_id" type="string">
+      Event identifier
+    </ResponseField>
+    <ResponseField name="office_name" type="string">
+      Office name
+    </ResponseField>
+    <ResponseField name="amount_currency" type="string">
+      Currency code (USD or VEF)
+    </ResponseField>
+    <ResponseField name="total_amount" type="number">
+      Amount in specified currency
+    </ResponseField>
+    <ResponseField name="event_name" type="string">
+      Event name
+    </ResponseField>
+  </ResponseField>
+  <ResponseField name="total_amount_bs" type="number">
+    Total in Venezuelan Bolivares (VEF)
+  </ResponseField>
+  <ResponseField name="total_amount_usd" type="number">
+    Total in US Dollars (USD)
+  </ResponseField>
+</ResponseField>
+
+### Example Response
+
+```json
+{
+  "message": "Datos ventas",
+  "status": 200,
+  "data": {
+    "office_sold": [
+      {
+        "event_id": "evt_12345",
+        "office_name": "Main Box Office",
+        "amount_currency": "USD",
+        "total_amount": 45000.00,
+        "event_name": "Concert 2026"
+      },
+      {
+        "event_id": "evt_12345",
+        "office_name": "Main Box Office",
+        "amount_currency": "VEF",
+        "total_amount": 1250000.00,
+        "event_name": "Concert 2026"
+      }
+    ],
+    "total_amount_bs": 1250000.00,
+    "total_amount_usd": 45000.00
+  }
+}
+```
+
+---
+
+## Money Distribution
+
+Analyze revenue distribution across custody accounts.
+
+```bash
+POST /money_distribution
+```
+
+### Request Body
+
+<ParamField body="event_id" type="string" optional>
+  Filter by event ID
+</ParamField>
+
+<ParamField body="from" type="string" optional>
+  Start date (YYYY-MM-DD)
+</ParamField>
+
+<ParamField body="to" type="string" optional>
+  End date (YYYY-MM-DD)
+</ParamField>
+
+### Response
+
+<ResponseField name="data" type="object">
+  <ResponseField name="distribution" type="array">
+    <ResponseField name="custody_account_id" type="string">
+      Custody account identifier
+    </ResponseField>
+    <ResponseField name="custody_account_name" type="string">
+      Account name
+    </ResponseField>
+    <ResponseField name="amount_currency" type="string">
+      Currency code
+    </ResponseField>
+    <ResponseField name="amount" type="number">
+      Total amount in this account
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Response
+
+```json
+{
+  "message": "Datos Money Distribution",
+  "status": 200,
+  "data": {
+    "distribution": [
+      {
+        "custody_account_id": "acc_001",
+        "custody_account_name": "TMT Main Account",
+        "amount_currency": "USD",
+        "amount": 125000.50
+      },
+      {
+        "custody_account_id": "acc_002",
+        "custody_account_name": "Client Reserve",
+        "amount_currency": "USD",
+        "amount": 52000.75
+      }
+    ]
+  }
+}
+```
+
+## Use Cases
+
+### Real-Time Sales Dashboard
+
+Combine multiple endpoints to build a comprehensive sales dashboard:
+
+1. Use `number_tickets_vs_sold` for capacity visualization
+2. Use `total_sales` for daily revenue trends
+3. Use `sold_by_office` for location performance comparison
+4. Use `sold_by_usbs` for multi-currency reporting
+
+### Revenue Reconciliation
+
+The `money_distribution` endpoint helps with:
+- Financial reporting and audit trails
+- Commission calculations
+- Payment reconciliation across custody accounts
+- Multi-stakeholder revenue sharing
+
+### Performance Analytics
+
+Track sales velocity and office efficiency:
+- Compare office performance over time
+- Identify top-performing sales channels
+- Monitor currency preferences by region
+- Calculate conversion rates and occupancy percentages

@@ -1,0 +1,306 @@
+---
+title: 'Authentication'
+description: 'User authentication and authorization in the TMT Platform'
+icon: 'shield-halved'
+---
+
+## Overview
+
+The TMT Platform implements a comprehensive authentication system using Firebase Authentication to manage different user types across the ticketing ecosystem. The platform supports multiple user roles with distinct permissions and access levels.
+
+## User Types
+
+The platform supports three primary user types, each with specific collections and functionalities:
+
+### 1. Clients (`u_clients`)
+
+Clients are organizations or businesses that create and manage events on the platform.
+
+<CodeGroup>
+```javascript User Data Structure
+{
+  name: "Client Name",
+  email: "client@example.com",
+  name_commercial: "Commercial Name",
+  phone: "+58-424-1234567",
+  status: true,
+  id: "V-12345678",
+  id_type: "V",
+  address: {
+    city: "Caracas",
+    country: "Venezuela",
+    line: "Street Address",
+    zipcode: "1010"
+  },
+  account_type: "business",
+  commercial_registry: "J-12345678-9",
+  fiscal_info: {...},
+  bank_accounts: [...],
+  date: {
+    last_access: '',
+    last_update: '',
+    create: Timestamp
+  },
+  data: {
+    collaborators: 0,
+    contracts: 0,
+    events: 0
+  }
+}
+```
+</CodeGroup>
+
+**Source Reference:** `/functions/users/create_client.js:16-49`
+
+### 2. Collaborators (`u_collaborators`)
+
+Collaborators are staff members who work for clients and assist in event management.
+
+**Key Features:**
+- Email validation required
+- Account activation via `validate_user_email` function
+- Status management for active/inactive collaborators
+
+**Source Reference:** `/functions/users/create_collaborator.js`
+
+### 3. End Users (`u_users`)
+
+End users are ticket purchasers who buy and manage tickets through the mobile app.
+
+<CodeGroup>
+```javascript End User Structure
+{
+  account_validated: false,
+  address: {
+    country: {
+      code: "ve",
+      key: 0,
+      name: "Venezuela"
+    },
+    state: "State/Province"
+  },
+  date: {
+    created: Timestamp,
+    updated: "",
+    validated: ""
+  },
+  email: "user@example.com",
+  genre: {
+    id: "",
+    key: 0,
+    name: ""
+  },
+  id: "V-12345678",
+  id_type: "V",
+  name: "User Name",
+  phone: "+58-424-1234567",
+  status: true,
+  uid: "firebase_uid",
+  fcmToken: "firebase_cloud_messaging_token"
+}
+```
+</CodeGroup>
+
+**Source Reference:** `/functions/orders/order.js:579-609`
+
+## Authentication Flow
+
+### Client/Collaborator Authentication
+
+<Steps>
+  <Step title="User Creation">
+    The system creates a Firebase Authentication user with email and password.
+    
+    ```javascript
+    await auth.createUser({
+      email: request.body.data.email,
+      password: request.body.data.password
+    })
+    ```
+  </Step>
+  
+  <Step title="Firestore Document Creation">
+    A corresponding document is created in the appropriate collection (`u_clients`, `u_collaborators`, or `u_staff`).
+  </Step>
+  
+  <Step title="Platform Validation">
+    Users are validated against their platform type using `validate_user_platform`:
+    
+    ```javascript
+    db.collection(collection)
+      .where("email", "==", req.body.data.email)
+      .get()
+    ```
+  </Step>
+  
+  <Step title="Account Type Verification">
+    The system verifies the user's account type matches their permissions using `validate_user_type`.
+  </Step>
+</Steps>
+
+**Source Reference:** `/functions/users/validate_user.js:11-58`
+
+### End User Authentication
+
+End users can be created automatically when they purchase tickets:
+
+<Steps>
+  <Step title="Auto-Registration">
+    When a ticket is purchased with a new email, the system automatically creates a user account:
+    
+    ```javascript
+    const password = Math.random().toString(36).substring(2, 12)
+    await auth.createUser({
+      email: customer_email,
+      password: password
+    })
+    ```
+  </Step>
+  
+  <Step title="Security PIN">
+    A security PIN is stored in a subcollection for password recovery:
+    
+    ```javascript
+    await admin.firestore()
+      .collection("u_users").doc(uid).collection("security")
+      .add({ "pin": password })
+    ```
+  </Step>
+  
+  <Step title="Account Validation">
+    Users must validate their account via email before full access is granted.
+  </Step>
+</Steps>
+
+**Source Reference:** `/functions/orders/order.js:569-632`
+
+## Session Management
+
+### Session ID Implementation
+
+The platform uses custom session IDs for enhanced security:
+
+```javascript
+exports.setSessionId = functions.https.onCall(async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError("unauthenticated");
+  
+  const uid = context.auth.uid;
+  const sessionId = data.sessionId;
+  
+  // Save to Firestore
+  await admin.firestore().collection("users").doc(uid).set(
+    { sessionId }, 
+    { merge: true }
+  );
+  
+  // Set as custom claim
+  await admin.auth().setCustomUserClaims(uid, { sessionId });
+  
+  return { success: true };
+});
+```
+
+**Source Reference:** `/functions/users/validate_user.js:60-73`
+
+## Security Code Validation
+
+For mobile app users, the platform implements a security code validation system:
+
+```javascript
+exports.app_user_validate = functions.https.onRequest(async (req, res) => {
+  let email = req.body.data.email;
+  let security_cod = req.body.data.security_cod;
+  
+  if (security_cod == "-")
+    res.send({ 
+      message: "Codigo Valido", 
+      status: 200, 
+      data: { valido: true } 
+    });
+  else
+    res.send({ 
+      message: "Codigo No valido", 
+      status: 400, 
+      data: { valido: false } 
+    });
+});
+```
+
+**Source Reference:** `/functions/app_users/app_user.js:29-40`
+
+## Email Validation Workflow
+
+Collaborators must validate their email before accessing the platform:
+
+<CodeGroup>
+```javascript Email Validation
+exports.validate_user_email = functions.https.onRequest(async (req, res) => {
+  const uid_user = req.body.data.uid_user;
+  const email = req.body.data.email;
+  
+  // Verify user exists
+  const userRef = db.collection('u_collaborators').doc(uid_user);
+  const userDoc = await userRef.get();
+  
+  if (!userDoc.exists) {
+    return res.status(404).json({ 
+      data: { message: 'Usuario no encontrado.', status: 404 } 
+    });
+  }
+  
+  // Verify email matches
+  const userData = userDoc.data();
+  if (userData.email !== email) {
+    return res.status(403).json({ 
+      data: { message: 'El correo electrónico no coincide.', status: 403 } 
+    });
+  }
+  
+  // Activate account
+  await userRef.update({ status: true });
+  
+  return res.status(200).json({ 
+    data: { message: 'Usuario validado y actualizado correctamente.', status: 200 } 
+  });
+});
+```
+</CodeGroup>
+
+**Source Reference:** `/functions/users/validate_user.js:75-107`
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Secure Password Generation" icon="key">
+    Automatically generated passwords use random alphanumeric strings for enhanced security.
+  </Card>
+  
+  <Card title="Account Validation" icon="check-circle">
+    All new accounts require email validation before full platform access.
+  </Card>
+  
+  <Card title="Role-Based Access" icon="users">
+    Different user types have access to specific collections and functionalities.
+  </Card>
+  
+  <Card title="Session Tracking" icon="clock">
+    Custom session IDs enable precise session management and security auditing.
+  </Card>
+</CardGroup>
+
+## Related Endpoints
+
+- `create_client` - Create a new client account
+- `create_collaborator` - Create a new collaborator account
+- `create_staff` - Create a new staff account
+- `validate_user_platform` - Validate user exists on platform
+- `validate_user_type` - Validate user account type
+- `validate_user_email` - Validate and activate user email
+- `setSessionId` - Set custom session ID
+- `app_user_validate` - Validate mobile app user
+- `update_email` - Update user email address
+- `update_password` - Update user password
+
+<Note>
+All authentication functions use Firebase Authentication as the underlying identity provider, with Firestore storing additional user metadata and relationships.
+</Note>

@@ -1,0 +1,593 @@
+---
+title: 'Virtual Office'
+description: 'Online ticket sales office management'
+---
+
+## Overview
+
+The virtual office API provides specialized endpoints for online ticket sales operations. These endpoints mirror the standard ticket management functions but are optimized for virtual (online) sales channels.
+
+## Virtual vs. Standard Endpoints
+
+Virtual office endpoints provide the same functionality as standard endpoints but are designed for:
+
+- Web-based ticket sales interfaces
+- Online box office applications
+- E-commerce integrations
+- Remote sales operations
+
+**Key Differences:**
+- Separate endpoint namespace for tracking and analytics
+- Identical logic to standard endpoints
+- Useful for distinguishing online vs. offline sales in reporting
+
+## Endpoints
+
+### List Event Tickets
+
+`POST /tickets_list_event_virtual`
+
+Retrieve all tickets for a specific event in the virtual sales interface.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query tickets for
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Status message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success, 400 for not found)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Whether the query was successful
+  </ResponseField>
+  <ResponseField name="response" type="array">
+    Array of ticket objects with full ticket details
+  </ResponseField>
+</ResponseField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_list_event_virtual', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      event_id: 'JAOTIiQrtU1fMWZZY2IZ'
+    }
+  })
+});
+
+const result = await response.json();
+console.log(result.data.response); // Array of tickets
+```
+
+**Example Response:**
+
+```json
+{
+  "message": "Evento Encontrado",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "response": [
+      {
+        "id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "ticket_id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "event_id": "JAOTIiQrtU1fMWZZY2IZ",
+        "event_name": "Summer Music Festival 2026",
+        "zone": "VIP",
+        "color": "#FFD700",
+        "seat_id": "zone1-1",
+        "seat_row": "A",
+        "status": true,
+        "date_start": "2026-07-15T18:00:00Z",
+        "date_end": "2026-07-15T23:00:00Z",
+        "ledger": [
+          {
+            "date": "2026-03-13T10:00:00Z",
+            "action": "generated",
+            "metadata": "{}"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+**Implementation:**
+
+See `virtual_office/virtual_office.js:29-43`. Queries PostgreSQL for all tickets matching the event ID.
+
+---
+
+### Lock Tickets
+
+`POST /tickets_lock_virtual`
+
+Temporarily reserve tickets during the online purchase process.
+
+<ParamField body="ticketd_reserved" type="array" required>
+  Array of ticket IDs to lock
+</ParamField>
+
+<ParamField body="reserved_time" type="number" required>
+  Lock duration in seconds (recommended: 300 for 5 minutes)
+</ParamField>
+
+**Validation Process:**
+
+1. Checks all tickets have `status = true` (available)
+2. Verifies tickets are not already in `tickets_blocked` table
+3. Returns list of unavailable tickets if conflicts exist
+4. Creates lock records with expiration timestamp
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_lock_virtual', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      ticketd_reserved: [
+        'JAOTIiQrtU1fMWZZY2IZ-abc123',
+        'JAOTIiQrtU1fMWZZY2IZ-def456',
+        'JAOTIiQrtU1fMWZZY2IZ-ghi789'
+      ],
+      reserved_time: 300  // 5 minutes
+    }
+  })
+});
+```
+
+**Success Response:**
+
+```json
+{
+  "message": "Tickets blocked",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "tickets": [
+      "JAOTIiQrtU1fMWZZY2IZ-abc123",
+      "JAOTIiQrtU1fMWZZY2IZ-def456",
+      "JAOTIiQrtU1fMWZZY2IZ-ghi789"
+    ]
+  }
+}
+```
+
+**Error Response:**
+
+```json
+{
+  "message": "Tickets no disponibles",
+  "status": 400,
+  "data": {
+    "valido": false,
+    "nodisponible": [
+      "JAOTIiQrtU1fMWZZY2IZ-abc123"
+    ]
+  }
+}
+```
+
+**Implementation:**
+
+See `virtual_office/virtual_office.js:45-100`. Identical logic to standard `tickets_lock` endpoint.
+
+**Lock Expiration:**
+
+Locked tickets have a `locked_up` timestamp calculated as:
+```javascript
+locked_up = current_time + reserved_time (in seconds)
+```
+
+Expired locks are automatically cleaned up by scheduled jobs calling `tickets_unlock`.
+
+---
+
+### List Tickets for Sales
+
+`POST /tickets_list_event_sales_virtual`
+
+Retrieve tickets with real-time availability status for the sales interface.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query
+</ParamField>
+
+**Features:**
+
+- Joins with `tickets_blocked` table to show live availability
+- Computes availability based on blocking status
+- Returns both computed `status` and original `status_real`
+- Includes `status_offline` flag for offline office assignments
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_list_event_sales_virtual', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      event_id: 'JAOTIiQrtU1fMWZZY2IZ'
+    }
+  })
+});
+```
+
+**Example Response:**
+
+```json
+{
+  "message": "Evento Encontrado",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "response": [
+      {
+        "id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "ticket_id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "event_id": "JAOTIiQrtU1fMWZZY2IZ",
+        "zone": "VIP",
+        "color": "#FFD700",
+        "seat_id": "zone1-1",
+        "seat_row": "A",
+        "status": false,
+        "status_real": true,
+        "status_offline": false,
+        "event_name": "Summer Music Festival 2026",
+        "event_description": "An amazing summer concert",
+        "date_start": "2026-07-15T18:00:00Z",
+        "date_end": "2026-07-15T23:00:00Z"
+      },
+      {
+        "ticket_id": "JAOTIiQrtU1fMWZZY2IZ-def456",
+        "zone": "General",
+        "status": true,
+        "status_real": true,
+        "status_offline": false
+      }
+    ]
+  }
+}
+```
+
+**Status Field Logic:**
+
+```sql
+CASE 
+  WHEN status_d THEN false  -- Blocked by another user
+  WHEN status THEN true      -- Available
+  ELSE false                 -- Sold or unavailable
+END as status
+```
+
+**Field Descriptions:**
+
+- `status`: Computed availability (use this for UI display)
+- `status_real`: Original ticket status from database
+- `status_offline`: Whether ticket is assigned to offline office
+- `status_d`: Derived field indicating if ticket is in `tickets_blocked`
+
+**Implementation:**
+
+See `virtual_office/virtual_office.js:102-118`. Executes optimized LEFT JOIN query.
+
+**Use in UI:**
+
+```javascript
+function renderTicketGrid(tickets) {
+  return tickets.map(ticket => ({
+    id: ticket.ticket_id,
+    zone: ticket.zone,
+    seat: ticket.seat_id,
+    available: ticket.status && !ticket.status_offline,
+    color: ticket.color,
+    price: calculatePrice(ticket.zone)
+  }));
+}
+```
+
+---
+
+### Unlock Specific Tickets
+
+`POST /tickets_unlock_param_virtual`
+
+Manually unlock specific tickets (e.g., when user cancels selection).
+
+<ParamField body="ticketd_reserved" type="array" required>
+  Array of ticket IDs to unlock
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_unlock_param_virtual', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      ticketd_reserved: [
+        'JAOTIiQrtU1fMWZZY2IZ-abc123',
+        'JAOTIiQrtU1fMWZZY2IZ-def456'
+      ]
+    }
+  })
+});
+```
+
+**Response:**
+
+```json
+{
+  "message": "Actualizado",
+  "status": 200,
+  "data": { "valido": true }
+}
+```
+
+**Use Cases:**
+
+- User clicks "Cancel" or "Back" during checkout
+- Payment processing fails
+- Session timeout
+- User closes browser window (detected on next page load)
+- Admin manually releases stuck reservations
+
+**Implementation:**
+
+See `virtual_office/virtual_office.js:120-135`. Deletes records from `tickets_blocked` table.
+
+---
+
+## Integration Guide
+
+### Complete Purchase Flow
+
+Implement this sequence for online ticket sales:
+
+```javascript
+class VirtualTicketOffice {
+  constructor(eventId) {
+    this.eventId = eventId;
+    this.selectedTickets = [];
+    this.lockTimer = null;
+  }
+  
+  // Step 1: Load available tickets
+  async loadTickets() {
+    const response = await fetch('/tickets_list_event_sales_virtual', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: { event_id: this.eventId }
+      })
+    });
+    
+    const result = await response.json();
+    return result.data.response.filter(t => 
+      t.status && !t.status_offline
+    );
+  }
+  
+  // Step 2: Reserve selected tickets
+  async reserveTickets(ticketIds) {
+    const response = await fetch('/tickets_lock_virtual', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          ticketd_reserved: ticketIds,
+          reserved_time: 300  // 5 minutes
+        }
+      })
+    });
+    
+    const result = await response.json();
+    
+    if (result.data.valido) {
+      this.selectedTickets = ticketIds;
+      this.startLockTimer();
+      return { success: true };
+    } else {
+      return { 
+        success: false, 
+        unavailable: result.data.nodisponible 
+      };
+    }
+  }
+  
+  // Step 3: Monitor lock timer
+  startLockTimer() {
+    let remaining = 300; // 5 minutes
+    
+    this.lockTimer = setInterval(() => {
+      remaining -= 1;
+      this.updateTimerDisplay(remaining);
+      
+      if (remaining <= 0) {
+        this.handleTimeout();
+      }
+    }, 1000);
+  }
+  
+  // Step 4: Handle cancellation
+  async cancelReservation() {
+    clearInterval(this.lockTimer);
+    
+    if (this.selectedTickets.length > 0) {
+      await fetch('/tickets_unlock_param_virtual', {
+        method: 'POST',
+        body: JSON.stringify({
+          data: {
+            ticketd_reserved: this.selectedTickets
+          }
+        })
+      });
+      
+      this.selectedTickets = [];
+    }
+  }
+  
+  // Step 5: Complete purchase
+  async completePurchase(paymentInfo) {
+    clearInterval(this.lockTimer);
+    
+    // Process payment
+    const paymentResult = await this.processPayment(paymentInfo);
+    
+    if (paymentResult.success) {
+      // Payment succeeded - tickets are now sold
+      // No need to unlock, they're permanently assigned
+      return { success: true };
+    } else {
+      // Payment failed - release tickets
+      await this.cancelReservation();
+      return { success: false, error: paymentResult.error };
+    }
+  }
+  
+  handleTimeout() {
+    clearInterval(this.lockTimer);
+    alert('Your reservation has expired. Please select tickets again.');
+    window.location.reload();
+  }
+}
+```
+
+### Error Handling
+
+```javascript
+async function safeReservation(ticketIds) {
+  try {
+    const result = await reserveTickets(ticketIds);
+    
+    if (!result.success) {
+      // Some tickets unavailable
+      const available = ticketIds.filter(
+        id => !result.unavailable.includes(id)
+      );
+      
+      if (available.length > 0) {
+        // Prompt user to continue with available tickets
+        return confirmPartialReservation(available);
+      } else {
+        // All tickets unavailable
+        return showError('Selected tickets are no longer available');
+      }
+    }
+    
+    return result;
+  } catch (error) {
+    console.error('Reservation failed:', error);
+    return showError('Unable to reserve tickets. Please try again.');
+  }
+}
+```
+
+### Automatic Lock Refresh
+
+Extend reservation if user is actively completing purchase:
+
+```javascript
+class ExtendedReservation {
+  async extendLock(ticketIds, additionalTime) {
+    // First unlock existing reservation
+    await fetch('/tickets_unlock_param_virtual', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: { ticketd_reserved: ticketIds }
+      })
+    });
+    
+    // Immediately re-lock with new expiration
+    const result = await fetch('/tickets_lock_virtual', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          ticketd_reserved: ticketIds,
+          reserved_time: additionalTime
+        }
+      })
+    });
+    
+    return result.json();
+  }
+  
+  // Call this when user reaches payment page
+  async extendForPayment(ticketIds) {
+    const remaining = this.getRemainingTime();
+    
+    if (remaining < 60) {
+      // Less than 1 minute remaining, extend by 2 more minutes
+      return this.extendLock(ticketIds, 120);
+    }
+  }
+}
+```
+
+---
+
+## Best Practices
+
+### Lock Duration Guidelines
+
+| Checkout Complexity | Recommended Time | Max Extensions |
+|---------------------|------------------|----------------|
+| Simple (name + card) | 3 minutes | 1 (2 min) |
+| Standard (form + payment) | 5 minutes | 1 (3 min) |
+| Complex (multiple steps) | 8 minutes | 2 (5 min each) |
+
+### Performance Optimization
+
+```javascript
+// Cache ticket list and poll for updates
+let ticketCache = [];
+let lastUpdate = 0;
+
+async function getTickets(eventId) {
+  const now = Date.now();
+  
+  if (now - lastUpdate < 5000 && ticketCache.length > 0) {
+    // Return cached data if less than 5 seconds old
+    return ticketCache;
+  }
+  
+  const response = await fetch('/tickets_list_event_sales_virtual', {
+    method: 'POST',
+    body: JSON.stringify({ data: { event_id: eventId } })
+  });
+  
+  const result = await response.json();
+  ticketCache = result.data.response;
+  lastUpdate = now;
+  
+  return ticketCache;
+}
+```
+
+### User Experience
+
+- Display timer prominently: "5:00 remaining"
+- Warn at 1 minute: "Hurry! Your reservation expires soon"
+- Auto-save form data to prevent loss on timeout
+- Offer to extend time when user reaches payment
+- Show real-time availability updates
+
+---
+
+## Related Endpoints
+
+- [Ticket Generation](/api/events/tickets-generate) - Create and list tickets
+- [Ticket Management](/api/events/tickets-management) - Standard lock/unlock operations
+- [Offline Office](/api/events/offline-office) - Physical box office management
+- [Access Control](/api/events/access-control) - Entry scanning

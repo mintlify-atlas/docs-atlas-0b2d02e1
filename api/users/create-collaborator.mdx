@@ -1,0 +1,158 @@
+---
+title: 'Create Collaborator'
+api: 'POST /create_collaborator'
+description: 'Create a new collaborator user account linked to a client'
+---
+
+## Overview
+
+Creates a new collaborator user in the TMT Platform. Collaborators are users associated with a specific client. This function creates both a Firebase Authentication account and a Firestore document in the `u_collaborators` collection.
+
+## Request
+
+The request body should be wrapped in a `data` object:
+
+### Parameters
+
+<ParamField body="name" type="string" required>
+  Full name of the collaborator
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Collaborator's email address (used for authentication)
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Password for the authentication account
+</ParamField>
+
+<ParamField body="phone" type="string" required>
+  Contact phone number
+</ParamField>
+
+<ParamField body="status" type="boolean" required>
+  Account activation status
+</ParamField>
+
+<ParamField body="account_type" type="string" required>
+  Type of collaborator account
+</ParamField>
+
+<ParamField body="client" type="string" required>
+  UID of the client this collaborator is associated with
+</ParamField>
+
+<ParamField body="id" type="string" required>
+  Government-issued identification number
+</ParamField>
+
+<ParamField body="id_type" type="string" required>
+  Type of identification document
+</ParamField>
+
+<ParamField body="city" type="string" required>
+  City for the collaborator's address
+</ParamField>
+
+<ParamField body="country" type="string" required>
+  Country for the collaborator's address
+</ParamField>
+
+<ParamField body="line" type="string" required>
+  Street address line
+</ParamField>
+
+<ParamField body="zip_code" type="string" required>
+  Postal/ZIP code
+</ParamField>
+
+## Response
+
+### Success Response (200)
+
+<ResponseField name="message" type="string">
+  Success message with the created user ID
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Response data object
+  
+  <ResponseField name="data.uid" type="string">
+    The Firebase Authentication UID of the newly created collaborator
+  </ResponseField>
+</ResponseField>
+
+### Error Response (400)
+
+<ResponseField name="message" type="string">
+  Error message in Spanish: "Error creando nuevo usuario:"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (400)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Error data object
+  
+  <ResponseField name="data.error" type="object">
+    Firebase Authentication error details
+  </ResponseField>
+</ResponseField>
+
+## Code Example
+
+```javascript
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+const functions = getFunctions();
+const createCollaborator = httpsCallable(functions, 'create_collaborator');
+
+const collaboratorData = {
+  name: "Ana María Rodríguez",
+  email: "ana.rodriguez@ejemplo.com",
+  password: "securePassword456",
+  phone: "+50612345678",
+  status: true,
+  account_type: "colaborador",
+  client: "xyz123", // UID of the associated client
+  id: "1-0234-0567",
+  id_type: "cedula",
+  city: "San José",
+  country: "Costa Rica",
+  line: "Barrio Escalante, Calle 33",
+  zip_code: "10102"
+};
+
+try {
+  const result = await createCollaborator({ data: collaboratorData });
+  console.log('Collaborator created:', result.data);
+  // Output: { message: " Ingresado con el ID: abc456 .", status: 200, data: { uid: "abc456" } }
+} catch (error) {
+  console.error('Error creating collaborator:', error);
+}
+```
+
+## Implementation Details
+
+- **Collection**: `u_collaborators`
+- **Authentication**: Creates a Firebase Auth user account
+- **Client Association**: Links the collaborator to a specific client via the `client` field
+- **Timestamp**: Automatically sets creation timestamp
+- **CORS**: Enabled for all origins
+
+## Notes
+
+- The `client` parameter must reference a valid client UID from the `u_clients` collection
+- Collaborators have a simplified data structure compared to clients
+- Date fields (`last_access`, `last_update`) are initialized as empty strings and set on first access/update
+
+## Related Functions
+
+- [Create Client](/api/users/create-client)
+- [Validate User](/api/users/validate-user)
+- [Update User](/api/users/update-user)

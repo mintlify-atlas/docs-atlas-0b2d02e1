@@ -1,0 +1,466 @@
+---
+title: 'Client Portal API'
+description: 'Event management and listing services for client portal access'
+---
+
+## Overview
+
+The Client Portal API enables clients to access and manage their events through the TMT Platform. These endpoints provide filtered event listings, detailed event information including zones and seating configurations, and client-specific data.
+
+## List Events by Client
+
+Retrieve all events associated with a specific client ID.
+
+```bash
+POST /list_events_clients
+```
+
+### Request Body
+
+<ParamField body="client_id" type="string" required>
+  Unique identifier for the client
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success, 400 if no events found)
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Response message ("Eventos del Cliente" or "Sin Eventos")
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Indicates if events were found
+  </ResponseField>
+  
+  <ResponseField name="eventos" type="array">
+    Array of event objects
+    
+    <ResponseField name="event_id" type="string">
+      Unique event identifier
+    </ResponseField>
+    
+    <ResponseField name="client_id" type="string">
+      Client identifier
+    </ResponseField>
+    
+    <ResponseField name="client_name" type="string">
+      Client name
+    </ResponseField>
+    
+    <ResponseField name="date_end" type="timestamp">
+      Event end date and time
+    </ResponseField>
+    
+    <ResponseField name="date_start" type="timestamp">
+      Event start date and time
+    </ResponseField>
+    
+    <ResponseField name="event_media" type="object">
+      Event media assets (images, videos)
+    </ResponseField>
+    
+    <ResponseField name="event_desc" type="string">
+      Event description
+    </ResponseField>
+    
+    <ResponseField name="event_name" type="string">
+      Event name
+    </ResponseField>
+    
+    <ResponseField name="type" type="string">
+      Event type (e.g., "concert", "sports", "theater")
+    </ResponseField>
+    
+    <ResponseField name="status" type="boolean">
+      Event active status
+    </ResponseField>
+    
+    <ResponseField name="type_metadata_main_activity" type="string">
+      Primary activity category
+    </ResponseField>
+    
+    <ResponseField name="type_metadata_secondary_activity" type="string">
+      Secondary activity category
+    </ResponseField>
+    
+    <ResponseField name="type_metadata_description" type="string">
+      Metadata description
+    </ResponseField>
+    
+    <ResponseField name="type_metadata_genre" type="string">
+      Event genre
+    </ResponseField>
+    
+    <ResponseField name="type_metadata_tos" type="string">
+      Terms of service
+    </ResponseField>
+    
+    <ResponseField name="venue_id" type="string">
+      Venue identifier
+    </ResponseField>
+    
+    <ResponseField name="venue_max_capacity" type="number">
+      Maximum venue capacity
+    </ResponseField>
+    
+    <ResponseField name="venue_name" type="string">
+      Venue name
+    </ResponseField>
+    
+    <ResponseField name="zones" type="object">
+      Seating zone configuration including pricing and capacity
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "client_id": "client_abc123"
+  }
+}
+```
+
+### Example Response
+
+```json
+{
+  "message": "Eventos del Cliente",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "eventos": [
+      {
+        "event_id": "evt_12345",
+        "client_id": "client_abc123",
+        "client_name": "Premium Events Inc",
+        "date_end": "2026-04-15T22:00:00Z",
+        "date_start": "2026-04-15T19:00:00Z",
+        "event_media": {
+          "poster": "https://storage.example.com/posters/concert2026.jpg",
+          "banner": "https://storage.example.com/banners/concert2026_wide.jpg"
+        },
+        "event_desc": "An unforgettable night of music and entertainment",
+        "event_name": "Spring Concert 2026",
+        "type": "concert",
+        "status": true,
+        "type_metadata_main_activity": "Live Music",
+        "type_metadata_secondary_activity": "Rock",
+        "type_metadata_description": "Indoor concert venue with premium acoustics",
+        "type_metadata_genre": "Alternative Rock",
+        "type_metadata_tos": "Standard event terms apply",
+        "venue_id": "venue_789",
+        "venue_max_capacity": 5000,
+        "venue_name": "Grand Arena",
+        "zones": {
+          "seats_allocated": 5000,
+          "zones": [
+            {
+              "zone_id": "VIP",
+              "zone_name": "VIP Section",
+              "capacity": 500,
+              "price": 150.00
+            },
+            {
+              "zone_id": "GA",
+              "zone_name": "General Admission",
+              "capacity": 4500,
+              "price": 50.00
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
+```
+
+---
+
+## Get Event by ID
+
+Retrieve detailed information for a specific event by its ID.
+
+```bash
+POST /list_events_id
+```
+
+### Request Body
+
+<ParamField body="event_id" type="string" required>
+  Unique identifier for the event
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success, 400 if event not found)
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Response message ("Evento encontrado" or "Evento no encotrado")
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Indicates if the event was found
+  </ResponseField>
+  
+  <ResponseField name="eventos" type="array">
+    Array containing the event object (single item)
+    
+    <ResponseField name="event_id" type="string">
+      Event identifier
+    </ResponseField>
+    
+    <ResponseField name="client_name" type="string">
+      Client/organizer name
+    </ResponseField>
+    
+    <ResponseField name="date_end" type="timestamp">
+      Event end time
+    </ResponseField>
+    
+    <ResponseField name="date_start" type="timestamp">
+      Event start time
+    </ResponseField>
+    
+    <ResponseField name="event_media" type="object">
+      Media assets
+    </ResponseField>
+    
+    <ResponseField name="event_desc" type="string">
+      Event description
+    </ResponseField>
+    
+    <ResponseField name="event_name" type="string">
+      Event name
+    </ResponseField>
+    
+    <ResponseField name="type" type="string">
+      Event type
+    </ResponseField>
+    
+    <ResponseField name="status" type="boolean">
+      Active status
+    </ResponseField>
+    
+    <ResponseField name="type_metadata_artist" type="string">
+      Artist/performer name (for concerts)
+    </ResponseField>
+    
+    <ResponseField name="type_metadata_description" type="string">
+      Metadata description
+    </ResponseField>
+    
+    <ResponseField name="type_metadata_genre" type="string">
+      Event genre
+    </ResponseField>
+    
+    <ResponseField name="type_metadata_tos" type="string">
+      Terms of service
+    </ResponseField>
+    
+    <ResponseField name="venue_id" type="string">
+      Venue identifier
+    </ResponseField>
+    
+    <ResponseField name="venue_max_capacity" type="number">
+      Venue capacity
+    </ResponseField>
+    
+    <ResponseField name="venue_name" type="string">
+      Venue name
+    </ResponseField>
+    
+    <ResponseField name="zones" type="object">
+      Zone configuration
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "event_id": "evt_12345"
+  }
+}
+```
+
+### Example Response
+
+```json
+{
+  "message": "Evento encontrado",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "eventos": [
+      {
+        "event_id": "evt_12345",
+        "client_name": "Premium Events Inc",
+        "date_end": "2026-04-15T22:00:00Z",
+        "date_start": "2026-04-15T19:00:00Z",
+        "event_media": {
+          "poster": "https://storage.example.com/posters/concert2026.jpg"
+        },
+        "event_desc": "An unforgettable night of music",
+        "event_name": "Spring Concert 2026",
+        "type": "concert",
+        "status": true,
+        "type_metadata_artist": "The Rock Band",
+        "type_metadata_description": "Live performance",
+        "type_metadata_genre": "Alternative Rock",
+        "type_metadata_tos": "Standard terms",
+        "venue_id": "venue_789",
+        "venue_max_capacity": 5000,
+        "venue_name": "Grand Arena",
+        "zones": {
+          "seats_allocated": 5000,
+          "zones": [
+            {
+              "zone_id": "VIP",
+              "capacity": 500,
+              "price": 150.00
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
+```
+
+## Client Portal Workflows
+
+### Event Discovery Flow
+
+1. **Login**: Client authenticates with client_id credentials
+2. **List Events**: Call `/list_events_clients` to get all events
+3. **Filter & Display**: Show events in dashboard with key metrics
+4. **Event Details**: Click event to call `/list_events_id` for full details
+
+### Event Management
+
+Clients can use these endpoints to:
+
+- **Monitor Active Events**: Filter by status to see live events
+- **Review Event Setup**: Check zones, pricing, and capacity configuration
+- **Track Metadata**: View artist info, genres, and event classifications
+- **Verify Venue Details**: Confirm venue capacity and location
+
+### Zone Configuration
+
+The `zones` object provides critical seating information:
+
+```javascript
+const zones = eventData.zones.zones
+
+// Calculate total revenue potential
+const maxRevenue = zones.reduce((sum, zone) => {
+  return sum + (zone.capacity * zone.price)
+}, 0)
+
+// Display zone breakdown
+zones.forEach(zone => {
+  console.log(`${zone.zone_name}: ${zone.capacity} seats at $${zone.price}`)
+})
+```
+
+## Integration Examples
+
+### React Client Portal Dashboard
+
+```jsx
+import { useEffect, useState } from 'react'
+
+function ClientDashboard({ clientId }) {
+  const [events, setEvents] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    async function fetchEvents() {
+      const response = await fetch('/list_events_clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: { client_id: clientId } })
+      })
+      
+      const result = await response.json()
+      
+      if (result.data.valido) {
+        setEvents(result.data.eventos)
+      }
+      
+      setLoading(false)
+    }
+    
+    fetchEvents()
+  }, [clientId])
+
+  return (
+    <div>
+      <h1>My Events</h1>
+      {events.map(event => (
+        <EventCard key={event.event_id} event={event} />
+      ))}
+    </div>
+  )
+}
+```
+
+### Event Detail View
+
+```javascript
+async function loadEventDetails(eventId) {
+  const response = await fetch('/list_events_id', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: { event_id: eventId } })
+  })
+  
+  const result = await response.json()
+  
+  if (!result.data.valido) {
+    throw new Error('Event not found')
+  }
+  
+  return result.data.eventos[0]
+}
+```
+
+## Error Handling
+
+### No Events Found
+
+```json
+{
+  "message": "Sin Eventos",
+  "status": 400,
+  "data": {
+    "valido": false
+  }
+}
+```
+
+### Event Not Found
+
+```json
+{
+  "message": "Evento no encotrado",
+  "status": 400,
+  "data": {
+    "valido": false
+  }
+}
+```
+
+Always check the `valido` field before accessing the `eventos` array to avoid errors.

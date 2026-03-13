@@ -1,0 +1,242 @@
+---
+title: 'Update User'
+description: 'Update user email and password information'
+---
+
+## Overview
+
+Provides endpoints to update user authentication credentials in the TMT Platform. These functions update both Firebase Authentication and corresponding Firestore documents.
+
+## Update Email
+
+### API Endpoint
+
+`POST /update_email`
+
+### Description
+
+Updates a user's email address in both Firebase Authentication and their Firestore document. The function searches for the user by their old email and updates all references.
+
+### Request Parameters
+
+<ParamField body="uid" type="string" required>
+  The Firebase Authentication UID of the user
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  The new email address
+</ParamField>
+
+<ParamField body="emailold" type="string" required>
+  The current/old email address
+</ParamField>
+
+<ParamField body="collection" type="string" required>
+  The Firestore collection where the user document is stored (e.g., "u_clients", "u_collaborators", "u_staff")
+</ParamField>
+
+### Response
+
+#### Success Response (200)
+
+<ResponseField name="message" type="string">
+  "Usuario: Email Actualizado!"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.update" type="boolean">
+    true if the email was successfully updated
+  </ResponseField>
+</ResponseField>
+
+#### Error Response (400)
+
+<ResponseField name="message" type="string">
+  "Usuario: Email No Actualizado!!"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (400)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.update" type="boolean">
+    false
+  </ResponseField>
+  
+  <ResponseField name="data.error" type="object">
+    Firebase Authentication or Firestore error details
+  </ResponseField>
+</ResponseField>
+
+### Code Example
+
+```javascript
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+const functions = getFunctions();
+const updateEmail = httpsCallable(functions, 'update_email');
+
+const emailUpdateData = {
+  uid: "abc123xyz",
+  email: "nuevo.email@ejemplo.com",
+  emailold: "viejo.email@ejemplo.com",
+  collection: "u_clients"
+};
+
+try {
+  const result = await updateEmail({ data: emailUpdateData });
+  console.log('Email update result:', result.data);
+  // Output: { message: "Usuario: Email Actualizado!", status: 200, data: { update: true } }
+} catch (error) {
+  console.error('Email update error:', error);
+}
+```
+
+### Implementation Details
+
+- Updates Firebase Authentication email using `auth.updateUser()`
+- Queries Firestore collection by old email address
+- Updates the document with new email and sets `date.last_update` timestamp
+- Returns success response even if Firestore update fails (logs error internally)
+
+---
+
+## Update Password
+
+### API Endpoint
+
+`POST /update_password`
+
+### Description
+
+Updates a user's password in Firebase Authentication.
+
+<Warning>
+  The current implementation of this function is incomplete in the source code. The function body does not include the actual password update logic. It only contains the response handling structure.
+</Warning>
+
+### Request Parameters
+
+<ParamField body="uid" type="string" required>
+  The Firebase Authentication UID of the user
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The new password
+</ParamField>
+
+### Expected Response
+
+#### Success Response (200)
+
+<ResponseField name="message" type="string">
+  "Usuario: Password Actualizado!"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.update" type="boolean">
+    true if the password was successfully updated
+  </ResponseField>
+</ResponseField>
+
+#### Error Response (400)
+
+<ResponseField name="message" type="string">
+  "Usuario: Password No Actualizado!!"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (400)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.update" type="boolean">
+    false
+  </ResponseField>
+  
+  <ResponseField name="data.error" type="object">
+    Firebase Authentication error details
+  </ResponseField>
+</ResponseField>
+
+### Expected Code Example
+
+```javascript
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+const functions = getFunctions();
+const updatePassword = httpsCallable(functions, 'update_password');
+
+const passwordUpdateData = {
+  uid: "abc123xyz",
+  password: "newSecurePassword123"
+};
+
+try {
+  const result = await updatePassword({ data: passwordUpdateData });
+  console.log('Password update result:', result.data);
+  // Output: { message: "Usuario: Password Actualizado!", status: 200, data: { update: true } }
+} catch (error) {
+  console.error('Password update error:', error);
+}
+```
+
+### Implementation Notes
+
+<Note>
+  The `update_password` function requires completion in the source code at ~/workspace/source/functions/users/update_user.js:49-61. The actual `auth.updateUser()` call is missing from the implementation.
+</Note>
+
+Expected implementation should include:
+
+```javascript
+auth.updateUser(req.body.data.uid, {
+  password: req.body.data.password
+})
+```
+
+## Common Error Scenarios
+
+### Update Email Errors
+
+- **Invalid UID**: Firebase Auth user does not exist
+- **Email Already in Use**: The new email is already registered
+- **Invalid Email Format**: The email address format is invalid
+- **Document Not Found**: No document exists with the old email in the specified collection
+
+### Update Password Errors
+
+- **Invalid UID**: Firebase Auth user does not exist
+- **Weak Password**: Password does not meet Firebase security requirements
+- **Invalid Password Format**: Password is null or improperly formatted
+
+## Security Considerations
+
+- These functions should only be called by authenticated administrators or the user themselves
+- Consider implementing additional verification (e.g., email verification links, OTP codes) before allowing email changes
+- Password changes should require current password verification
+- Both functions operate with administrative privileges and bypass Firebase security rules
+
+## Best Practices
+
+1. **Email Updates**: Send verification email to both old and new addresses
+2. **Password Updates**: Require re-authentication before allowing changes
+3. **Audit Logging**: Log all credential changes for security auditing
+4. **Rate Limiting**: Implement rate limiting to prevent abuse
+5. **Validation**: Validate email format and password strength before calling these functions
+
+## Related Functions
+
+- [Create Client](/api/users/create-client)
+- [Create Collaborator](/api/users/create-collaborator)
+- [Create Staff](/api/users/create-staff)
+- [Validate User](/api/users/validate-user)

@@ -1,0 +1,173 @@
+---
+title: 'Create Staff'
+api: 'POST /create_staff'
+description: 'Create a new staff/administrative user account'
+---
+
+## Overview
+
+Creates a new staff user in the TMT Platform. Staff users are internal administrative users with access to platform management features. This function creates both a Firebase Authentication account and a Firestore document in the `u_staff` collection.
+
+## Request
+
+The request body should be wrapped in a `data` object:
+
+### Parameters
+
+<ParamField body="name" type="string" required>
+  Full name of the staff member
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Staff member's email address (used for authentication)
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Password for the authentication account
+</ParamField>
+
+<ParamField body="phone" type="string" required>
+  Contact phone number
+</ParamField>
+
+<ParamField body="status" type="boolean" required>
+  Account activation status
+</ParamField>
+
+<ParamField body="account_type" type="string" required>
+  Type of staff account (e.g., admin, manager, support)
+</ParamField>
+
+<ParamField body="id" type="string" required>
+  Government-issued identification number
+</ParamField>
+
+<ParamField body="id_type" type="string" required>
+  Type of identification document
+</ParamField>
+
+<ParamField body="city" type="string" required>
+  City for the staff member's address
+</ParamField>
+
+<ParamField body="country" type="string" required>
+  Country for the staff member's address
+</ParamField>
+
+<ParamField body="line" type="string" required>
+  Street address line
+</ParamField>
+
+<ParamField body="zip_code" type="string" required>
+  Postal/ZIP code
+</ParamField>
+
+<ParamField body="commercial_name" type="string" required>
+  Commercial or display name for the staff member
+</ParamField>
+
+## Response
+
+### Success Response (200)
+
+<ResponseField name="message" type="string">
+  Success message with the created user ID
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Response data object
+  
+  <ResponseField name="data.uid" type="string">
+    The Firebase Authentication UID of the newly created staff member
+  </ResponseField>
+</ResponseField>
+
+### Error Response (400)
+
+<ResponseField name="message" type="string">
+  Error message in Spanish: "Error creando nuevo usuario:"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (400)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Error data object
+  
+  <ResponseField name="data.error" type="object">
+    Firebase Authentication error details
+  </ResponseField>
+</ResponseField>
+
+## Code Example
+
+```javascript
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+const functions = getFunctions();
+const createStaff = httpsCallable(functions, 'create_staff');
+
+const staffData = {
+  name: "Carlos Méndez",
+  email: "carlos.mendez@tmtplatform.com",
+  password: "secureAdminPass789",
+  phone: "+50612345678",
+  status: true,
+  account_type: "admin",
+  id: "1-0345-0678",
+  id_type: "cedula",
+  city: "San José",
+  country: "Costa Rica",
+  line: "Oficinas Centrales, Piso 3",
+  zip_code: "10103",
+  commercial_name: "Carlos M."
+};
+
+try {
+  const result = await createStaff({ data: staffData });
+  console.log('Staff member created:', result.data);
+  // Output: { message: " Ingresado con el ID: def789 .", status: 200, data: { uid: "def789" } }
+} catch (error) {
+  console.error('Error creating staff member:', error);
+}
+```
+
+## Implementation Details
+
+- **Collection**: `u_staff`
+- **Authentication**: Creates a Firebase Auth user account
+- **Security**: Includes 2FA configuration (disabled by default, email-based)
+- **Timezone**: Initialized as empty string, can be set later
+- **Timestamp**: Automatically sets creation timestamp
+- **CORS**: Enabled for all origins
+
+## Default Security Settings
+
+Staff accounts are created with the following security configuration:
+
+```javascript
+security_2fa: {
+  status: false,
+  type: "email"
+}
+```
+
+2FA can be enabled and configured after account creation.
+
+## Notes
+
+- Staff users have administrative privileges within the platform
+- The `account_type` field determines the level of access and permissions
+- Date fields (`last_access`, `last_update`) are initialized as empty strings
+- Timezone should be configured after account creation based on user preference
+
+## Related Functions
+
+- [Create Client](/api/users/create-client)
+- [Create Collaborator](/api/users/create-collaborator)
+- [Update User](/api/users/update-user)

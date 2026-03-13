@@ -1,0 +1,328 @@
+---
+title: 'Ticket Generation'
+description: 'Generate and manage tickets for events'
+---
+
+## Overview
+
+The ticket generation API provides endpoints for creating, listing, and updating event tickets. Tickets are generated based on event zones and seat configurations, with comprehensive tracking through a ledger system.
+
+## Ticket Lifecycle
+
+Tickets go through the following states:
+
+1. **Generated** - Initial creation from event zones
+2. **Blocked/Reserved** - Temporarily locked during purchase flow
+3. **Sold** - Assigned to a customer
+4. **Accessed** - Scanned at access control
+5. **Offline** - Transferred to offline sales office
+
+Each state change is tracked in the ticket's `ledger` array with timestamp and metadata.
+
+## Endpoints
+
+### Generate Tickets
+
+`POST /tickets_generate`
+
+Generates tickets for an event based on configured zones and seats.
+
+<ParamField body="idevent" type="string" required>
+  Event ID for which to generate tickets
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Status message indicating number of tickets generated
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success, 400 for error)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Whether the operation was successful
+  </ResponseField>
+</ResponseField>
+
+**Ticket Structure:**
+
+Each generated ticket contains:
+
+- `ticket_id`: Unique identifier (format: `{event_id}-{generated_id}`)
+- `event_id`: Associated event ID
+- `event_name`: Name of the event
+- `date_start`: Event start timestamp
+- `date_end`: Event end timestamp
+- `zone`: Zone name (e.g., "VIP", "General")
+- `color`: Zone color code
+- `seat_id`: Seat identifier (format: `{zone_id}-{seat_number}`)
+- `seat_row`: Row assignment (default: "por asignar")
+- `status`: Boolean indicating availability (true = available)
+- `ledger`: Array of state changes with timestamps
+- `date.created`: Creation timestamp
+- `date.updated`: Last update timestamp
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_generate', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      idevent: 'JAOTIiQrtU1fMWZZY2IZ'
+    }
+  })
+});
+```
+
+**Example Response:**
+
+```json
+{
+  "message": "Se Generaron: 150",
+  "status": 200,
+  "data": { "valido": true }
+}
+```
+
+**Implementation Details:**
+
+See `tickets/tickets_generate.js:28-113` for the full implementation. The function:
+
+1. Retrieves event configuration
+2. Fetches zone setup with seat allocations
+3. Generates unique ticket IDs
+4. Creates tickets in batch for Firestore and PostgreSQL
+5. Initializes ledger with "generated" action
+
+---
+
+### List Event Tickets
+
+`POST /tickets_list_event`
+
+Retrieve all tickets for a specific event.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query tickets for
+</ParamField>
+
+<ResponseField name="response" type="array">
+  Array of ticket objects with all ticket properties
+</ResponseField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_list_event', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      event_id: 'JAOTIiQrtU1fMWZZY2IZ'
+    }
+  })
+});
+```
+
+**Example Response:**
+
+```json
+{
+  "message": "Evento Encontrado",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "response": [
+      {
+        "id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "ticket_id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "event_id": "JAOTIiQrtU1fMWZZY2IZ",
+        "zone": "VIP",
+        "seat_id": "zone1-1",
+        "status": true,
+        "ledger": [
+          {
+            "date": "2026-03-13T10:00:00Z",
+            "action": "generated",
+            "metadata": "{}"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+---
+
+### Get Individual Ticket
+
+`POST /tickets_individual`
+
+Retrieve details for a single ticket.
+
+<ParamField body="ticket_id" type="string" required>
+  Unique ticket identifier
+</ParamField>
+
+<ResponseField name="response" type="array">
+  Array containing the ticket object (single element)
+</ResponseField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_individual', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      ticket_id: 'JAOTIiQrtU1fMWZZY2IZ-abc123'
+    }
+  })
+});
+```
+
+---
+
+### Update Individual Ticket
+
+`POST /tickets_update_individual`
+
+Update ticket status and append to ledger.
+
+<ParamField body="id" type="string" required>
+  Ticket ID to update
+</ParamField>
+
+<ParamField body="status" type="boolean" required>
+  New status value (true = available, false = unavailable)
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_update_individual', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      id: 'JAOTIiQrtU1fMWZZY2IZ-abc123',
+      status: false
+    }
+  })
+});
+```
+
+**Implementation Notes:**
+
+- Updates both Firestore and PostgreSQL
+- Adds "updated" action to ledger
+- Updates `date.updated` timestamp
+- See `tickets/tickets_generate.js:147-189`
+
+---
+
+### List Tickets for Sales
+
+`POST /tickets_list_event_sales`
+
+Retrieve tickets with availability status for sales interface.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query tickets for
+</ParamField>
+
+<ResponseField name="response" type="array">
+  Array of tickets with computed availability status
+</ResponseField>
+
+**Features:**
+
+- Joins with `tickets_blocked` table to show real-time availability
+- Returns `status` as computed field:
+  - `false` if blocked by another user
+  - `true` if available
+  - Original status in `status_real` field
+- Includes `status_offline` flag for offline office assignments
+
+**Example Response:**
+
+```json
+{
+  "message": "Evento Encontrado",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "response": [
+      {
+        "ticket_id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "status": false,
+        "status_real": true,
+        "status_offline": false,
+        "zone": "VIP",
+        "seat_id": "zone1-1",
+        "color": "#FFD700"
+      }
+    ]
+  }
+}
+```
+
+**Query Details:**
+
+See `tickets/tickets_generate.js:259-275`. Uses SQL CASE statement to compute availability based on blocking status.
+
+---
+
+### List Access Control Tickets
+
+`POST /tickets_list_access_control`
+
+Retrieve sold tickets (status = false) for access control scanning.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query sold tickets for
+</ParamField>
+
+<ResponseField name="response" type="array">
+  Array of sold tickets with customer information
+</ResponseField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_list_access_control', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      event_id: 'JAOTIiQrtU1fMWZZY2IZ'
+    }
+  })
+});
+```
+
+**Returns:**
+
+Tickets where `status = false` (sold) including:
+- `customer_name`
+- `customer_email`
+- `customer_phone`
+- `customer_id`
+- `access_status` - Whether ticket has been used for entry
+- `access_entry` - Whether holder is currently inside venue
+
+See `tickets/tickets_generate.js:294-307`
+
+---
+
+## Related Endpoints
+
+See also:
+- [Ticket Management](/api/events/tickets-management) - Lock, unlock, and reservation management
+- [Access Control](/api/events/access-control) - Entry and exit scanning
+- [Offline Office](/api/events/offline-office) - Offline ticket sales

@@ -1,0 +1,680 @@
+---
+title: 'Transactions'
+description: 'Payment transaction processing in the TMT Platform'
+icon: 'money-bill-transfer'
+---
+
+## Overview
+
+Transactions represent individual payment operations in the TMT Platform. Each order can have multiple transactions using different payment methods. The platform tracks transactions across Firestore, custody accounts, and PostgreSQL for complete financial visibility.
+
+## Transaction Data Structure
+
+<CodeGroup>
+```javascript Transaction Document
+{
+  order_transaction_id: "TRANSACTION_ID",
+  amount: 250.00,  // Amount in base currency
+  amount_currency: "USD" | "VEF",
+  amount_exchange: 9125.00,  // Amount in local currency
+  amount_exchange_rate: 36.50,  // Exchange rate at time of transaction
+  
+  // Order context
+  order_id: "ORDER_ID",
+  event_id: "EVENT_ID",
+  event_name: "Event Name",
+  office_id: "OFFICE_ID",
+  office_name: "Box Office Name",
+  
+  // Client information
+  client_id: "CLIENT_UID",
+  client_name: "Client Name",
+  
+  // Payment details
+  payment_id: "PAYMENT_METHOD_ID",
+  payment_name: "Pago Móvil" | "Transferencia" | "Tarjeta",
+  payment_data: {
+    // For mobile payment
+    bank: "Bank Name",
+    phone: "+58-424-1234567",
+    reference_number: "REF123456"
+  } | {
+    // For bank transfer
+    account_number: "1234567890",
+    bank: "Bank Name",
+    reference_number: "REF123456"
+  } | {
+    // For third-party payment (Stripe, etc.)
+    email: "payer@example.com",
+    name: "Payer Name",
+    phone: "+58-424-1234567"
+  },
+  
+  // Custody account (where funds are deposited)
+  custody_account: {
+    id: "CUSTODY_ACCOUNT_ID",
+    name: "Account Name",
+    account_number: "1234567890"
+  },
+  
+  // Transaction status
+  status: true,  // Transaction successful
+  amount_type: "payment",
+  
+  // TMT point of sale flag
+  point_sale_tmt: false,  // If true, requires conciliation before split
+  
+  // Timestamps
+  date: {
+    created: Timestamp,
+    updated: Timestamp
+  }
+}
+```
+</CodeGroup>
+
+**Source Reference:** `/functions/transactions/transactions.js:46-76`
+
+## Transaction Generation
+
+Transactions are generated automatically when an order is processed:
+
+<Steps>
+  <Step title="Prepare Transaction Data">
+    Extract transaction information from order:
+    
+    ```javascript
+    exports.transactions_generate = functions.https.onRequest(async (req, res) => {
+      let collection = "orders_transactions";
+      let idorder_id = req.body.data.idorder_id;
+      let TransactionData = req.body.data.TransactionData;
+      let infotickets = req.body.data.infotickets;
+      let event_id = req.body.data.event_id;
+      let users_uid = req.body.data.users_uid;
+      let customer_email = req.body.data.customer_email;
+    });
+    ```
+  </Step>
+  
+  <Step title="Create Transaction Records">
+    Store in multiple locations for different use cases:
+    
+    ```javascript
+    await TransactionData.forEach(async (transaction, index) => {
+      let idtransaction = db.collection(collection).doc();
+      idtransaction = idtransaction._path.segments[1];
+      
+      transaction.date.created = Timestamp.now();
+      transaction.date.updated = Timestamp.now();
+      
+      // 1. Store in orders_transactions collection
+      await admin.firestore()
+        .collection(collection).doc(idtransaction)
+        .set(transaction);
+      
+      // 2. Store in custody_account subcollection
+      transaction.amount_type = "payment";
+      transaction.order_transaction_id = idtransaction;
+      
+      await admin.firestore()
+        .collection("custody_accounts")
+        .doc(transaction.custody_account.id)
+        .collection("transactions")
+        .add(transaction);
+      
+      // 3. Store in PostgreSQL for analytics
+      const order_transac_pg = await dbpostgres.sqltmt(
+        "insert", "orders_transactions", campos_tr,
+        null, null, null, null, valores_tr
+      );
+    });
+    ```
+  </Step>
+  
+  <Step title="Update Ticket Status">
+    Mark tickets as sold and update ledger:
+    
+    ```javascript
+    const rows_tickets_ledger = await dbpostgres.sqltmt(
+      "select", "tickets", "ledger, ticket_id",
+      " ticket_id in(" + intickets + ")"
+    );
+    
+    await infotickets.forEach(async (ticket) => {
+      let responses = [];
+      
+      // Add existing ledger entries
+      ledger.forEach((valor_ledger, index) => {
+        responses[index] = {
+          date: valor_ledger.date,
+          action: valor_ledger.action,
+          metadata: valor_ledger.metadata
+        };
+      });
+      
+      // Add 'sold' action
+      responses.push({
+        date: Timestamp.now(),
+        action: 'sold',
+        metadata: "{}"
+      });
+      
+      // Update Firestore
+      let arr_ids = ticket.split('-');
+      batch.update(
+        db.collection('events').doc(arr_ids[0])
+          .collection('tickets').doc(arr_ids[1]),
+        {
+          "status": false,  // No longer available
+          "date.updated": Timestamp.now(),
+          "ledger": responses
+        }
+      );
+    });
+    
+    await batch.commit();
+    
+    // Update PostgreSQL
+    await dbpostgres.sqltmt(
+      "update", "tickets", campos,
+      " ticket_id = tmp.ticket"
+    );
+    ```
+  </Step>
+  
+  <Step title="Link Tickets to User">
+    Add tickets to user's collection:
+    
+    ```javascript
+    await db.collection("u_users")
+      .where("email", "==", customer_email)
+      .get()
+      .then(async (u_users) => {
+        u_users.forEach(async doc_users => {
+          users_uid = doc_users.id;
+          
+          await db.collection("events").doc(event_id)
+            .collection("tickets")
+            .where("ticket_id", "in", infotickets)
+            .get()
+            .then(async (snapshot) => {
+              snapshot.forEach(async (doc) => {
+                let data = doc.data();
+                
+                await admin.firestore()
+                  .collection("u_users").doc(users_uid)
+                  .collection("tickets").doc(data.ticket_id)
+                  .set(data);
+              });
+            });
+        });
+      });
+    ```
+  </Step>
+</Steps>
+
+**Source Reference:** `/functions/transactions/transactions.js:31-171`
+
+## Payment Methods
+
+The platform supports multiple payment methods:
+
+### Mobile Payment (Pago Móvil)
+
+<CodeGroup>
+```javascript Pago Móvil Data
+{
+  payment_id: "pm_bancodevenezuela",
+  payment_name: "Pago Móvil BDV",
+  payment_data: {
+    bank: "Banco de Venezuela",
+    phone: "+58-424-1234567",
+    reference_number: "REF123456789"
+  },
+  amount_currency: "VEF",
+  amount_exchange: 9125.00,
+  amount_exchange_rate: 36.50
+}
+```
+</CodeGroup>
+
+**Integration:** `/functions/banking/bancodevenezuela/check_pagomovil.js`
+
+### Bank Transfer
+
+<CodeGroup>
+```javascript Transfer Data
+{
+  payment_id: "transfer_mercantil",
+  payment_name: "Transferencia Mercantil",
+  payment_data: {
+    account_number: "0105-1234-56-1234567890",
+    bank: "Banco Mercantil",
+    reference_number: "REF987654321"
+  },
+  amount_currency: "VEF",
+  amount_exchange: 9125.00,
+  amount_exchange_rate: 36.50
+}
+```
+</CodeGroup>
+
+**Integration:** `/functions/banking/mercantil/api_mercantil.js`
+
+### Credit/Debit Card (Mercantil)
+
+<CodeGroup>
+```javascript Card Payment
+{
+  payment_id: "card_mercantil_tdc",
+  payment_name: "Tarjeta de Crédito",
+  payment_data: {
+    // Card details processed via Mercantil API
+    transaction_id: "MERC_TXN_123456"
+  },
+  amount_currency: "VEF",
+  amount_exchange: 9125.00,
+  amount_exchange_rate: 36.50,
+  point_sale_tmt: true  // Requires conciliation
+}
+```
+</CodeGroup>
+
+**Integration:**
+- `/functions/banking/mercantil/api_mercantil_tdc_pay.js` (Credit)
+- `/functions/banking/mercantil/api_mercantil_tdd_pay.js` (Debit)
+- `/functions/banking/mercantil/api_mercantil_c2p_pay.js` (Card to Phone)
+
+### International Payment (Stripe)
+
+<CodeGroup>
+```javascript Stripe Payment
+{
+  payment_id: "stripe",
+  payment_name: "Stripe (International)",
+  payment_data: {
+    email: "customer@example.com",
+    name: "Customer Name",
+    phone: "+1-555-123-4567",
+    payment_intent_id: "pi_xxx"
+  },
+  amount_currency: "USD",
+  amount_exchange: 250.00,
+  amount_exchange_rate: 1.00
+}
+```
+</CodeGroup>
+
+**Integration:**
+- `stripe_create_payment_intent` - Initialize payment
+- `stripe_confirm_payment` - Complete payment
+- `stripe_get_payment_intent` - Check status
+- `stripe_webhook` - Handle Stripe events
+
+**Source Reference:** `/functions/banking/stripe/api_stripe.js`
+
+## Custody Accounts
+
+Transactions are linked to custody accounts for fund management:
+
+### Custody Account Structure
+
+```javascript
+// Location: custody_accounts/{account_id}
+{
+  id: "CUSTODY_ACCOUNT_ID",
+  name: "TMT Operating Account - Mercantil",
+  account_number: "0105-1234-56-1234567890",
+  bank: "Banco Mercantil",
+  currency: "VEF",
+  account_type: "checking",
+  status: true,
+  
+  // Balance tracking
+  balance: 125000.00,
+  
+  // Owner
+  entity: "TMT" | "Cliente",
+  entity_id: "ENTITY_ID"
+}
+```
+
+### Transaction Subcollection
+
+Each custody account has a `transactions` subcollection:
+
+```javascript
+// Location: custody_accounts/{account_id}/transactions/{txn_id}
+{
+  order_transaction_id: "TRANSACTION_ID",
+  amount_type: "payment" | "payout" | "transfer",
+  amount: 250.00,
+  amount_currency: "USD",
+  amount_exchange: 9125.00,
+  date: {
+    created: Timestamp
+  },
+  order_id: "ORDER_ID",
+  event_id: "EVENT_ID"
+  // ... other transaction fields
+}
+```
+
+## Transaction Validation
+
+Before processing, transactions can be validated:
+
+```javascript
+exports.transactions_validate = functions.https.onRequest(async (req, res) => {
+  // Validate transaction data
+  // - Check payment method is supported
+  // - Verify custody account exists
+  // - Validate amount matches order total
+  // - Check for duplicate reference numbers
+  // - Verify exchange rate is current
+});
+```
+
+**Source Reference:** `/functions/transactions_validate/transactions_validate.js`
+
+## Conciliation Process
+
+For TMT point of sale transactions, conciliation is required before revenue split:
+
+<Steps>
+  <Step title="Flag for Conciliation">
+    When `point_sale_tmt: true`, the transaction is flagged:
+    
+    ```javascript
+    if (transaction.point_sale_tmt) {
+      let for_conciliation = httpsCallable(funciones, 'for_conciliation');
+      
+      await for_conciliation({
+        idorder_id: idorder_id,
+        customer_email: customer_email,
+        event_id: data.event_id,
+        users_uid: "1",
+        order_payout: order_payout,
+        transaction: transaction
+      });
+    }
+    ```
+  </Step>
+  
+  <Step title="Bank Data Import">
+    Import transaction data from banking partners:
+    
+    ```javascript
+    // Load TMT transaction data
+    exports.conciliation_transaction_load_tmt = functions.https.onRequest(...);
+    
+    // Load bank transaction data
+    exports.conciliation_data_banco = functions.https.onRequest(...);
+    
+    // Load company (CIA) transaction data
+    exports.conciliation_data_cia = functions.https.onRequest(...);
+    ```
+  </Step>
+  
+  <Step title="Match Transactions">
+    Match platform transactions with bank records:
+    
+    ```javascript
+    exports.conciliation_process = functions.https.onRequest(async (req, res) => {
+      // Match by reference number, amount, date
+      // Flag matches, mismatches, and exceptions
+    });
+    ```
+  </Step>
+  
+  <Step title="Generate Reports">
+    ```javascript
+    // Get conciliation summary
+    exports.conciliation_summary = functions.https.onRequest(...);
+    
+    // Get matched transactions
+    exports.conciliation_data = functions.https.onRequest(...);
+    
+    // Get unmatched TMT transactions
+    exports.noconciliation_data_cia = functions.https.onRequest(...);
+    
+    // Get unmatched bank transactions
+    exports.noconciliation_data_b = functions.https.onRequest(...);
+    ```
+  </Step>
+  
+  <Step title="Apply Adjustments">
+    ```javascript
+    exports.conciliation_ajustes = functions.https.onRequest(async (req, res) => {
+      // Apply manual adjustments for exceptions
+    });
+    ```
+  </Step>
+  
+  <Step title="Trigger Revenue Split">
+    Once conciliation is complete, revenue split is calculated and payout records are created.
+  </Step>
+</Steps>
+
+**Source Reference:** `/functions/conciliation/conciliation.js`
+
+## Banking Integrations
+
+### Banco de Venezuela
+
+<Accordion title="Mobile Payment Validation">
+```javascript
+exports.mobile_payment_bcv = functions.https.onRequest(async (req, res) => {
+  // Validate Pago Móvil transaction
+  // - Check reference number
+  // - Verify amount
+  // - Confirm phone number
+});
+```
+
+**Source Reference:** `/functions/banking/bancodevenezuela/conciliation_bdv.js`
+</Accordion>
+
+<Accordion title="Conciliation">
+```javascript
+exports.conciliation_bdv = functions.https.onRequest(async (req, res) => {
+  // Reconcile BDV transactions
+});
+```
+
+**Source Reference:** `/functions/banking/bancodevenezuela/conciliation_bdv.js`
+</Accordion>
+
+### Banco Mercantil
+
+<Accordion title="Authentication">
+```javascript
+exports.api_mercantil_auth = functions.https.onRequest(async (req, res) => {
+  // Authenticate with Mercantil API
+  // Returns auth token for subsequent calls
+});
+```
+</Accordion>
+
+<Accordion title="Debit Card Payment">
+```javascript
+exports.api_mercantil_tdd_pay = functions.https.onRequest(async (req, res) => {
+  // Process debit card payment
+});
+```
+</Accordion>
+
+<Accordion title="Credit Card Payment">
+```javascript
+exports.api_mercantil_tdc_pay = functions.https.onRequest(async (req, res) => {
+  // Process credit card payment
+});
+```
+</Accordion>
+
+<Accordion title="Card to Phone (C2P)">
+```javascript
+exports.api_mercantil_c2p_pay = functions.https.onRequest(async (req, res) => {
+  // Process C2P payment
+});
+
+exports.api_mercantil_c2p_auth = functions.https.onRequest(async (req, res) => {
+  // Authenticate C2P transaction
+});
+
+exports.api_mercantil_c2p_search = functions.https.onRequest(async (req, res) => {
+  // Search C2P transaction status
+});
+```
+</Accordion>
+
+**Source Reference:** `/functions/banking/mercantil/api_mercantil.js`
+
+### Stripe (International)
+
+<Accordion title="Create Payment Intent">
+```javascript
+exports.stripe_create_payment_intent = functions.https.onRequest(async (req, res) => {
+  const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+  
+  const paymentIntent = await stripe.paymentIntents.create({
+    amount: req.body.data.amount * 100,  // Convert to cents
+    currency: 'usd',
+    metadata: {
+      order_id: req.body.data.order_id,
+      event_id: req.body.data.event_id
+    }
+  });
+  
+  res.send({
+    clientSecret: paymentIntent.client_secret
+  });
+});
+```
+</Accordion>
+
+<Accordion title="Confirm Payment">
+```javascript
+exports.stripe_confirm_payment = functions.https.onRequest(async (req, res) => {
+  const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+  
+  const paymentIntent = await stripe.paymentIntents.confirm(
+    req.body.data.payment_intent_id
+  );
+  
+  res.send({
+    status: paymentIntent.status
+  });
+});
+```
+</Accordion>
+
+<Accordion title="Get Payment Status">
+```javascript
+exports.stripe_get_payment_intent = functions.https.onRequest(async (req, res) => {
+  const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+  
+  const paymentIntent = await stripe.paymentIntents.retrieve(
+    req.body.data.payment_intent_id
+  );
+  
+  res.send(paymentIntent);
+});
+```
+</Accordion>
+
+<Accordion title="Webhook Handler">
+```javascript
+exports.stripe_webhook = functions.https.onRequest(async (req, res) => {
+  const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+  const sig = req.headers['stripe-signature'];
+  
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(
+      req.rawBody,
+      sig,
+      process.env.STRIPE_WEBHOOK_SECRET
+    );
+  } catch (err) {
+    return res.status(400).send(`Webhook Error: ${err.message}`);
+  }
+  
+  // Handle event types
+  switch (event.type) {
+    case 'payment_intent.succeeded':
+      // Update order status
+      break;
+    case 'payment_intent.payment_failed':
+      // Handle failure
+      break;
+    default:
+      console.log(`Unhandled event type ${event.type}`);
+  }
+  
+  res.json({received: true});
+});
+```
+</Accordion>
+
+**Source Reference:** `/functions/banking/stripe/api_stripe.js`
+
+### BancAmiga
+
+```javascript
+exports.check_pagomovil = functions.https.onRequest(async (req, res) => {
+  // Validate BancAmiga Pago Móvil transactions
+});
+```
+
+**Source Reference:** `/functions/banking/bancamiga/check_pagomovil.js`
+
+## Exchange Rates
+
+The platform maintains current exchange rates:
+
+```javascript
+// Get current exchange rate from BCV
+exports.exchange_rates = functions.https.onRequest(async (req, res) => {
+  // Fetch current USD to VEF rate
+  // Cache for performance
+});
+
+// Set exchange rate manually
+exports.exchange_rates_manual = functions.https.onRequest(async (req, res) => {
+  // Override automatic rate with manual rate
+  // Used when automatic fetch fails or for special events
+});
+```
+
+**Source Reference:** `/functions/data/exchange_rates.js`
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Idempotency" icon="repeat">
+    Always check for duplicate reference numbers before processing transactions.
+  </Card>
+  
+  <Card title="Multi-Currency Support" icon="coins">
+    Store both base currency (USD) and exchange currency (VEF) amounts with the exchange rate used.
+  </Card>
+  
+  <Card title="Custody Tracking" icon="building-columns">
+    Link every transaction to a custody account for accurate fund tracking.
+  </Card>
+  
+  <Card title="Conciliation" icon="scale-balanced">
+    Reconcile TMT point of sale transactions before calculating revenue split.
+  </Card>
+</CardGroup>
+
+## Related Concepts
+
+- [Orders](/concepts/orders) - Order processing and revenue distribution
+- [Events](/concepts/events) - Financial setup and cost structure
+- [Tickets](/concepts/tickets) - Ticket status updates on successful payment
+
+<Warning>
+Always validate payment data before creating transactions. Invalid transactions cannot be deleted and require compensating entries.
+</Warning>

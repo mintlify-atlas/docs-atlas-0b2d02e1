@@ -1,0 +1,758 @@
+---
+title: 'System Architecture'
+description: 'Technical architecture and design of the TMT Platform'
+icon: 'diagram-project'
+---
+
+## Overview
+
+The TMT Platform is a comprehensive event ticketing and management system built on Firebase Cloud Functions. It provides a scalable, serverless architecture for handling ticket sales, access control, payments, and analytics.
+
+<Note>
+The platform is built with **Node.js 22** and leverages Firebase services including Firestore, Authentication, Storage, and Cloud Messaging.
+</Note>
+
+## Architecture Diagram
+
+```mermaid
+graph TB
+    Client[Client Applications]-->|HTTPS|CF[Cloud Functions API]
+    CF-->|Auth|FireAuth[Firebase Auth]
+    CF-->|NoSQL|Firestore[(Firestore)]
+    CF-->|SQL|PostgreSQL[(PostgreSQL)]
+    CF-->|Files|Storage[Firebase Storage]
+    CF-->|Push|FCM[Firebase Messaging]
+    CF-->|Payments|Stripe[Stripe API]
+    CF-->|Seating|SeatsIO[Seats.io API]
+    CF-->|Banking|Banking[Banking APIs]
+    
+    Firestore-->|Triggers|CF
+    
+    style CF fill:#f9f,stroke:#333,stroke-width:4px
+    style Firestore fill:#bbf,stroke:#333,stroke-width:2px
+    style PostgreSQL fill:#bbf,stroke:#333,stroke-width:2px
+```
+
+## Core Components
+
+### 1. Firebase Cloud Functions
+
+The API layer consists of Firebase Cloud Functions v2 that handle all business logic. Functions are organized by domain:
+
+<CardGroup cols={2}>
+  <Card title="User Management" icon="users">
+    Client, collaborator, and staff registration and authentication
+  </Card>
+  
+  <Card title="Event & Tickets" icon="ticket">
+    Ticket generation, reservation, sales, and access control
+  </Card>
+  
+  <Card title="Orders & Payments" icon="credit-card">
+    Order processing, transactions, and payment integration
+  </Card>
+  
+  <Card title="Analytics" icon="chart-line">
+    Sales indicators, revenue distribution, and reporting
+  </Card>
+</CardGroup>
+
+### 2. Dual Database Architecture
+
+The platform uses a **hybrid database approach** for optimal performance:
+
+#### Firestore (NoSQL)
+
+- **Primary data store** for real-time operations
+- Collections: `events`, `orders`, `u_users`, `u_clients`, `u_collaborators`, `orders_payout`
+- Subcollections for nested data (e.g., `events/{id}/tickets`)
+- Real-time synchronization capabilities
+- Triggers for automated workflows
+
+#### PostgreSQL (Relational)
+
+- **Secondary store** for analytics and complex queries
+- Tables: `tickets`, `orders`, `orders_payout`, `tickets_blocked`, `transactions`
+- Cloud SQL Connector integration
+- Optimized for reporting and aggregations
+
+<Warning>
+Data is written to **both databases** to maintain consistency. Firestore provides real-time access while PostgreSQL handles complex analytical queries.
+</Warning>
+
+### 3. Authentication System
+
+Firebase Authentication manages three user types:
+
+```javascript
+// User Types in the Platform
+const userCollections = {
+  clients: 'u_clients',      // Event organizers
+  collaborators: 'u_collaborators',  // Staff members
+  users: 'u_users'           // Ticket buyers
+};
+```
+
+**Session Management**: Uses custom session IDs tracked in Firestore for enhanced security.
+
+### 4. Entry Point
+
+All Cloud Functions are exported from `~/workspace/source/index.js`:
+
+```javascript index.js
+// User management functions
+exports.create_client = require("./functions/users/create_client").create_client;
+exports.create_collaborator = require("./functions/users/create_collaborator").create_collaborator;
+exports.validate_user_platform = require("./functions/users/validate_user").validate_user_platform;
+
+// Ticket management functions
+exports.tickets_generate = require("./functions/events/tickets/tickets_generate").tickets_generate;
+exports.tickets_lock = require("./functions/events/tickets/tickets_generate").tickets_lock;
+exports.tickets_unlock = require("./functions/events/tickets/tickets_generate").tickets_unlock;
+
+// Order processing functions
+exports.order_created = require("./functions/orders/order").order_created;
+exports.order_process = require("./functions/orders/order").order_process;
+
+// Payment functions
+exports.stripe_create_payment_intent = require("./functions/banking/stripe/api_stripe").stripe_create_payment_intent;
+exports.stripe_confirm_payment = require("./functions/banking/stripe/api_stripe").stripe_confirm_payment;
+
+// 90+ total functions exported...
+```
+
+## Database Schema
+
+### Firestore Collections
+
+#### Events Collection
+
+```typescript
+events/{eventId}
+├── date_start: Timestamp
+├── date_end: Timestamp
+├── event: {
+│   name: string,
+│   description: string
+│ }
+└── [subcollections]
+    ├── tickets/{ticketId}
+    │   ├── ticket_id: string
+    │   ├── seat_id: string
+    │   ├── zone: string
+    │   ├── color: string
+    │   ├── status: boolean  // true = available
+    │   ├── customer_email: string
+    │   ├── customer_name: string
+    │   ├── access_status: boolean
+    │   ├── access_entry: boolean
+    │   ├── ledger: Array<{date, action, metadata}>
+    │   └── date: {created, updated}
+    │
+    └── setup/{document}
+        ├── zones: {zone: Array, seats_allocated: number}
+        └── financial: {costs_fixed, costs_variables, ...}
+```
+
+#### Orders Collection
+
+```typescript
+orders/{orderId}
+├── amount: number
+├── event_id: string
+├── event_name: string
+├── office_id: string
+├── client_id: string
+├── status: boolean
+├── exchange_rate: number
+├── tickets: Array<{
+│   id: string,
+│   ticket_id: string,
+│   amount: number,
+│   metadata: {customer_email, customer_name, ...}
+│ }>
+├── transactions: Array<{
+│   amount: number,
+│   payment_id: string,
+│   payment_name: string,
+│   custody_account: {id, name, account_number},
+│   status: boolean
+│ }>
+├── distribution: Array  // Revenue split
+├── billing_info: {billed, billing_date, ...}
+└── date: {created, updated}
+```
+
+#### Users Collection
+
+```typescript
+u_users/{userId}
+├── email: string
+├── name: string
+├── phone: string
+├── id: string  // National ID
+├── id_type: string
+├── address: {country, state}
+├── account_validated: boolean
+├── status: boolean
+└── [subcollections]
+    ├── orders/{orderId}  // User's purchase history
+    ├── tickets/{ticketId}  // User's tickets
+    └── security/{doc}  // Security credentials
+```
+
+### PostgreSQL Tables
+
+#### Tickets Table
+
+```sql
+CREATE TABLE tickets (
+  id VARCHAR PRIMARY KEY,
+  ticket_id VARCHAR UNIQUE,
+  event_id VARCHAR,
+  seat_id VARCHAR,
+  zone VARCHAR,
+  color VARCHAR,
+  status BOOLEAN,
+  status_offline BOOLEAN,
+  customer_email VARCHAR,
+  customer_id VARCHAR,
+  customer_name VARCHAR,
+  customer_phone VARCHAR,
+  access_status BOOLEAN,
+  access_entry BOOLEAN,
+  ledger JSONB,
+  date_created TIMESTAMP,
+  date_updated TIMESTAMP,
+  date_start TIMESTAMP,
+  date_end TIMESTAMP
+);
+```
+
+#### Orders Table
+
+```sql
+CREATE TABLE orders (
+  id VARCHAR PRIMARY KEY,
+  amount NUMERIC,
+  event_id VARCHAR,
+  event_name VARCHAR,
+  client_id VARCHAR,
+  client_name VARCHAR,
+  office_id VARCHAR,
+  status BOOLEAN,
+  tickets JSONB,
+  transactions JSONB,
+  exchange_rate NUMERIC,
+  date_created TIMESTAMP
+);
+```
+
+#### Tickets Blocked Table
+
+```sql
+CREATE TABLE tickets_blocked (
+  ticket_id VARCHAR PRIMARY KEY,
+  locked_up TIMESTAMP,  -- Expiration time
+  date_created TIMESTAMP
+);
+```
+
+## Key Workflows
+
+### Ticket Purchase Flow
+
+<Steps>
+  <Step title="Lock Tickets">
+    Client calls `tickets_lock` to reserve tickets for 10 minutes.
+    
+    ```javascript
+    await tickets_lock({
+      ticketd_reserved: ["EVENT-TICKET1", "EVENT-TICKET2"],
+      reserved_time: 600
+    });
+    ```
+    
+    Entries are created in `tickets_blocked` PostgreSQL table with expiration timestamp.
+  </Step>
+
+  <Step title="Process Payment">
+    Client processes payment through Stripe or other payment gateway.
+    
+    ```javascript
+    const paymentIntent = await stripe_create_payment_intent({
+      amount: 100.00,
+      currency: 'usd'
+    });
+    ```
+  </Step>
+
+  <Step title="Create Order">
+    After payment confirmation, create order with ticket and transaction details.
+    
+    ```javascript
+    const order = await order_created({
+      amount: 100,
+      tickets: [...],
+      transactions: [...],
+      // ... other details
+    });
+    ```
+    
+    Order is written to both Firestore and PostgreSQL.
+  </Step>
+
+  <Step title="Trigger Processing">
+    Firestore trigger `order_process` automatically fires when order is created.
+    
+    This trigger:
+    - Updates ticket customer information
+    - Creates/updates user account in `u_users`
+    - Generates transactions
+    - Calculates revenue distribution
+    - Triggers billing (if enabled)
+  </Step>
+
+  <Step title="Unlock Tickets">
+    System automatically unlocks expired reservations via `tickets_unlock` scheduled function.
+  </Step>
+</Steps>
+
+### Access Control Flow
+
+```mermaid
+sequenceDiagram
+    participant Scanner
+    participant API
+    participant DB
+    
+    Scanner->>API: tickets_access_control_in(ticket_id)
+    API->>DB: Query ticket status
+    
+    alt First Entry
+        DB-->>API: access_status=false
+        API->>DB: Set access_status=true, access_entry=true
+        API->>DB: Add "accessed" to ledger
+        API-->>Scanner: "Ticket Ingresando"
+    else Re-entry Allowed
+        DB-->>API: access_status=true, access_entry=false
+        API->>DB: Set access_entry=true
+        API-->>Scanner: "Ticket ReIngreso"
+    else Already Inside
+        DB-->>API: access_status=true, access_entry=true
+        API-->>Scanner: Error: "Ticket ya Utilizado"
+    end
+```
+
+### Revenue Distribution
+
+The platform automatically calculates and distributes revenue between TMT and event organizers:
+
+```javascript
+// From order.js:234-403
+// Revenue split logic
+const financial = await getEventFinancialSetup(event_id);
+
+let fixed_cost_balance = financial.fixed_cost_balance;
+let fixed_cost_collected = financial.fixed_cost_collected;
+let fixed_cost_diff = fixed_cost_balance - fixed_cost_collected;
+
+if (fixed_cost_diff >= order.amount) {
+  // 100% goes to TMT (fixed costs)
+  createPayout({
+    amount: order.amount,
+    entity: "TMT",
+    description: "Pago Costo Fijo"
+  });
+} else {
+  // Split between fixed and variable costs
+  if (fixed_cost_diff > 0) {
+    createPayout({
+      amount: fixed_cost_diff,
+      entity: "TMT",
+      description: "Pago Costo Fijo"
+    });
+  }
+  
+  let remaining = order.amount - fixed_cost_diff;
+  let tmt_percentage = getTMTVariableCost();
+  let client_percentage = getClientVariableCost();
+  
+  createPayout({
+    amount: remaining * tmt_percentage / 100,
+    entity: "TMT",
+    description: "Pago Costo Variable"
+  });
+  
+  createPayout({
+    amount: remaining * client_percentage / 100,
+    entity: "Cliente",
+    description: "Pago Costo Variable"
+  });
+}
+```
+
+Payouts are stored in `orders_payout` collection and table for tracking.
+
+## Configuration
+
+### Firebase Configuration
+
+Firebase is initialized in `config/config.js`:
+
+```javascript config/config.js
+const admin = require("firebase-admin");
+admin.initializeApp();
+
+const auth = admin.auth();
+const db = admin.firestore();
+const storage = admin.storage();
+const messaging = admin.messaging();
+
+module.exports = { admin, db, auth, storage, messaging };
+```
+
+### PostgreSQL Configuration
+
+PostgreSQL connection uses Cloud SQL Connector:
+
+```javascript config/dbpostgres.js
+const { Connector } = require('@google-cloud/cloud-sql-connector');
+const { Pool } = require('pg');
+
+async function sqltmt(tiposql, tabla, campos, where, limit, offset, orderby, valores, groupby) {
+  const connector = new Connector();
+  const clientOpts = await connector.getOptions({
+    instanceConnectionName: 'PROJECT:REGION:INSTANCE',
+    ipType: 'PUBLIC',
+  });
+  
+  const pool = new Pool({
+    ...clientOpts,
+    user: 'DB_USER',
+    password: 'DB_PASSWORD',
+    database: 'DB_NAME',
+    max: 5,
+  });
+  
+  // Build and execute query
+  const { rows } = await pool.query(sqlString);
+  
+  await pool.end();
+  connector.close();
+  
+  return rows;
+}
+
+module.exports = { sqltmt };
+```
+
+## External Integrations
+
+### Stripe (Payment Processing)
+
+**Files**: `functions/banking/stripe/api_stripe.js`
+
+```javascript
+const stripe = require('stripe')(STRIPE_SECRET_KEY);
+
+// Create payment intent
+exports.stripe_create_payment_intent = functions.https.onRequest(async (req, res) => {
+  const { amount, currency = 'usd', metadata } = req.body.data;
+  
+  const paymentIntent = await stripe.paymentIntents.create({
+    amount: Math.round(amount * 100), // Convert to cents
+    currency: currency.toLowerCase(),
+    payment_method_types: ['card'],
+    metadata: {
+      ...metadata,
+      platform: 'TMT'
+    }
+  });
+  
+  res.send({
+    status: 200,
+    data: {
+      client_secret: paymentIntent.client_secret,
+      payment_intent_id: paymentIntent.id
+    }
+  });
+});
+```
+
+### Seats.io (Seating Management)
+
+**Files**: `functions/seatsio/seatsio.js`
+
+```javascript
+const { SeatsioClient, Region } = require('seatsio');
+
+const client = new SeatsioClient(Region.SA(), SEATSIO_SECRET_KEY);
+
+// Create event with seating chart
+exports.create_event_seatsio = functions.https.onRequest(async (req, res) => {
+  const { chart_id, event_id, name_event, date_event } = req.body.data;
+  
+  const event = await client.events.create(
+    chart_id,
+    { key: event_id, name: name_event, date: date_event }
+  );
+  
+  res.send({ status: 200, data: { event } });
+});
+
+// Hold seats temporarily
+exports.hold_seats_seatsio = functions.https.onRequest(async (req, res) => {
+  const { event_key, seats, hold_token } = req.body.data;
+  
+  await client.events.hold(event_key, seats, hold_token);
+  
+  res.send({ status: 200, message: "Seats held successfully" });
+});
+```
+
+### Banking APIs
+
+- **Banco de Venezuela**: Mobile payment verification (`functions/banking/bancodevenezuela/`)
+- **Banco Mercantil**: Card payments and C2P (`functions/banking/mercantil/`)
+
+## Function Categories
+
+### User Functions (8 functions)
+
+| Function | Purpose |
+|----------|----------|
+| `create_client` | Register event organizer |
+| `create_collaborator` | Register staff member |
+| `create_staff` | Register admin staff |
+| `validate_user_platform` | Validate user session |
+| `validate_user_type` | Check user role |
+| `update_email` | Update user email |
+| `update_password` | Update user password |
+| `setSessionId` | Create user session |
+
+### Ticket Functions (14 functions)
+
+| Function | Purpose |
+|----------|----------|
+| `tickets_generate` | Generate tickets for event |
+| `tickets_list_event` | List all event tickets |
+| `tickets_list_event_sales` | List tickets with availability |
+| `tickets_individual` | Get single ticket details |
+| `tickets_lock` | Reserve tickets temporarily |
+| `tickets_unlock` | Release expired reservations |
+| `tickets_unlock_param` | Release specific tickets |
+| `tickets_access_control_in` | Check-in ticket |
+| `tickets_access_control_out` | Check-out ticket |
+| `tickets_access_control_cold` | Sync offline access logs |
+
+### Order Functions (10 functions)
+
+| Function | Purpose |
+|----------|----------|
+| `order_created` | Create new order |
+| `order_process` | Process order (trigger) |
+| `order_payout` | Handle payout (trigger) |
+| `split_queries` | Calculate revenue split |
+| `split_payout` | Get payout details |
+| `invoice_payout_status` | Update payout status |
+| `process_order_billing` | Generate invoice |
+
+### App User Functions (8 functions)
+
+Functions for the end-user mobile/web app:
+
+| Function | Purpose |
+|----------|----------|
+| `app_list_orders` | Get user's orders |
+| `app_list_tickets` | Get user's tickets |
+| `app_list_events` | Get available events |
+| `app_transfer_tickets` | Transfer tickets to another user |
+| `app_transfer_tickets_offline` | Transfer tickets offline |
+
+### Payment Functions (12 functions)
+
+| Function | Purpose |
+|----------|----------|
+| `stripe_create_payment_intent` | Create Stripe payment |
+| `stripe_confirm_payment` | Confirm Stripe payment |
+| `api_mercantil_tdc_pay` | Credit card payment |
+| `api_mercantil_tdd_pay` | Debit card payment |
+| `api_mercantil_c2p_pay` | C2P payment |
+| `mobile_payment_bcv` | Mobile payment BCV |
+
+### Analytics Functions (10 functions)
+
+| Function | Purpose |
+|----------|----------|
+| `money_distribution` | Revenue distribution report |
+| `number_tickets_vs_sold` | Ticket sales analytics |
+| `sold_by_office` | Sales by box office |
+| `total_sales` | Total sales report |
+| `total_sales_client` | Client sales report |
+
+### Seating Functions (13 functions)
+
+Integration with Seats.io:
+
+| Function | Purpose |
+|----------|----------|
+| `create_event_seatsio` | Create seating event |
+| `list_charts_seatsio` | List seating charts |
+| `hold_seats_seatsio` | Hold seats temporarily |
+| `release_seats_seatsio` | Release held seats |
+| `book_seats_seatsio` | Book seats permanently |
+
+## Security Considerations
+
+<Warning>
+Always validate user authentication and permissions before processing requests.
+</Warning>
+
+### Authentication
+
+```javascript
+// Example: Validate user session
+const validateSession = async (uid, sessionId) => {
+  const sessionDoc = await db
+    .collection('sessions')
+    .doc(sessionId)
+    .get();
+  
+  if (!sessionDoc.exists || sessionDoc.data().uid !== uid) {
+    throw new Error('Invalid session');
+  }
+  
+  return true;
+};
+```
+
+### CORS Configuration
+
+All functions use CORS middleware:
+
+```javascript
+const cors = require("cors")({ origin: "*" });
+
+exports.some_function = functions.https.onRequest(async (req, res) => {
+  cors(req, res, async () => {
+    // Function logic here
+  });
+});
+```
+
+<Note>
+In production, configure CORS to allow only specific origins.
+</Note>
+
+## Deployment
+
+### Prerequisites
+
+```json package.json
+{
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "firebase-functions": "^7.0.1",
+    "firebase-admin": "^12.2.0",
+    "@google-cloud/cloud-sql-connector": "^1.5.0",
+    "pg": "^8.13.1",
+    "stripe": "^19.1.0",
+    "seatsio": "^87.0.0",
+    "moment": "^2.30.1",
+    "axios": "^1.7.9",
+    "cors": "^2.8.5"
+  }
+}
+```
+
+### Deploy Commands
+
+```bash
+# Deploy all functions
+npm run deploy
+
+# Deploy specific function
+firebase deploy --only functions:tickets_generate
+
+# Run locally with emulator
+npm run serve
+```
+
+## Performance Optimization
+
+### Batch Operations
+
+The platform uses Firestore batch writes for efficiency:
+
+```javascript
+// From tickets_generate.js:31-97
+var batch = db.batch();
+
+for (let i = 1; i <= zone.seats; i++) {
+  const ticketRef = db.collection('events').doc(eventId)
+    .collection('tickets').doc(ticketId);
+  
+  batch.set(ticketRef, ticketData);
+}
+
+await batch.commit();
+```
+
+### PostgreSQL for Analytics
+
+Complex queries run on PostgreSQL to avoid Firestore limitations:
+
+```javascript
+// Aggregation query example
+const salesByZone = await dbpostgres.sqltmt(
+  "select",
+  "tickets",
+  "zone, count(*) as sold, sum(amount) as revenue",
+  "event_id = 'EVENT_ID' and status = false",
+  null, null, null, null,
+  "zone"  // GROUP BY
+);
+```
+
+## Scalability
+
+- **Serverless**: Functions scale automatically with load
+- **Database**: Firestore scales horizontally, PostgreSQL uses Cloud SQL with read replicas
+- **Caching**: Use Firebase Hosting CDN for static assets
+- **Background Jobs**: Firestore triggers handle async processing
+
+## Monitoring & Logging
+
+```javascript
+// All functions include console logging
+console.log('Order created:', orderId);
+console.error('Error processing payment:', error);
+
+// View logs
+npm run logs
+```
+
+Logs are available in Google Cloud Console under Cloud Functions.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+    Start making API calls in minutes
+  </Card>
+  
+  <Card title="User Management" icon="users" href="/api/users/create-client">
+    User and authentication APIs
+  </Card>
+  
+  <Card title="Events & Tickets" icon="ticket" href="/api/events/tickets-generate">
+    Ticket generation and management
+  </Card>
+  
+  <Card title="Payment Processing" icon="credit-card" href="/api/payments/stripe">
+    Payment integration guides
+  </Card>
+</CardGroup>

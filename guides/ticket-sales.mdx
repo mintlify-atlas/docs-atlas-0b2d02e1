@@ -1,0 +1,533 @@
+---
+title: 'Ticket Sales'
+description: 'Complete guide to processing ticket sales and managing orders'
+---
+
+## Overview
+
+The ticket sales workflow in TMT Platform involves multiple steps: ticket locking, order creation, payment processing, and ticket assignment. This guide covers the complete sales process.
+
+## Sales Workflow
+
+<Steps>
+  <Step title="Lock Tickets">
+    First, lock the selected tickets during checkout
+  </Step>
+  <Step title="Create Order">
+    Create an order with ticket and payment information
+  </Step>
+  <Step title="Process Payments">
+    Handle payment transactions
+  </Step>
+  <Step title="Generate Transactions">
+    Create transaction records and update ticket ownership
+  </Step>
+  <Step title="Update User Records">
+    Add tickets to user's collection
+  </Step>
+</Steps>
+
+## Creating an Order
+
+<Steps>
+  <Step title="Prepare Order Data">
+    Collect all order information:
+
+    ```javascript
+    const orderData = {
+      amount: 200.00, // Total order amount
+      client_id: "client_uid",
+      client_name: "Doe Events LLC",
+      event_id: "event_123",
+      event_name: "Summer Music Festival 2026",
+      office_id: "office_456",
+      office_name: "Box Office Downtown",
+      box_office_id: "box_001",
+      box_office_name: "Main Box Office",
+      exchange_rate: 1.0,
+      status: true,
+      tickets: [
+        {
+          ticket_id: "event_123-ticket_456",
+          id: "VIP-1",
+          amount: 150.00,
+          status: false, // false = being purchased
+          metadata: {
+            customer_email: "customer@example.com",
+            customer_id: "12345678",
+            customer_id_type: "V",
+            customer_name: "John Customer",
+            customer_phone: "+1234567890",
+            customer_address: "123 Main St",
+            customer_country: {
+              code: "us",
+              name: "United States",
+              key: 1
+            }
+          }
+        },
+        {
+          ticket_id: "event_123-ticket_457",
+          id: "GA-10",
+          amount: 50.00,
+          status: false,
+          metadata: {
+            customer_email: "customer@example.com",
+            customer_id: "12345678",
+            customer_id_type: "V",
+            customer_name: "John Customer",
+            customer_phone: "+1234567890"
+          }
+        }
+      ],
+      transactions: [
+        {
+          amount: 200.00,
+          amount_currency: "USD",
+          amount_exchange: 200.00,
+          amount_exchange_rate: 1.0,
+          custody_account: {
+            id: "custody_123",
+            name: "Main Account",
+            account_number: "1234567890"
+          },
+          payment_id: "stripe",
+          payment_name: "Credit Card",
+          payment_data: {
+            email: "customer@example.com",
+            name: "John Customer",
+            phone: "+1234567890"
+          },
+          status: true,
+          point_sale_tmt: false // false = manual payment
+        }
+      ],
+      purchaser_info: {
+        email: "customer@example.com",
+        name: "John Customer",
+        phone: "+1234567890"
+      },
+      is_courtesy: false,
+      is_corporate: false,
+      is_gift: false
+    };
+    ```
+  </Step>
+
+  <Step title="Create the Order">
+    Send order to the API:
+
+    ```javascript
+    const response = await fetch('https://your-api/order_created', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ data: orderData })
+    });
+
+    const result = await response.json();
+    ```
+
+    **Response**:
+    ```javascript
+    {
+      "message": "Orden Creada",
+      "status": 200,
+      "data": {
+        "valido": true,
+        "order": "order_789" // Order ID
+      }
+    }
+    ```
+
+    **Source**: `functions/orders/order.js:47-124`
+  </Step>
+
+  <Step title="Order Processing Triggers">
+    The system automatically processes the order:
+
+    1. **Updates Ticket Ownership**:
+       - Updates `customer_email`, `customer_id`, `customer_name`, `customer_phone`
+       - Updates both Firestore and PostgreSQL
+       - Changes ticket `status` to `false` (sold)
+
+    2. **Creates Transactions**:
+       - Generates transaction records
+       - Updates custody account balances
+       - Creates user transaction history
+
+    3. **Handles Cost Distribution**:
+       - Calculates fixed cost allocation
+       - Calculates variable cost splits
+       - Creates payout records
+
+    4. **Creates/Updates User Account**:
+       - Creates app user if doesn't exist
+       - Adds order to user's collection
+       - Adds tickets to user's collection
+
+    **Source**: `functions/orders/order.js:127-433`
+  </Step>
+</Steps>
+
+<Note>
+  Order creation triggers a cascade of automated processes via Firestore document triggers. The `order_process` function is triggered automatically when an order document is created.
+</Note>
+
+## Payment Processing
+
+### Supported Payment Methods
+
+The TMT Platform supports multiple payment methods:
+
+1. **Credit/Debit Cards** (via Stripe)
+2. **Bank Transfers**
+3. **Mobile Payments** (Pago Móvil)
+4. **Cash** (offline sales)
+
+### Stripe Integration
+
+<Steps>
+  <Step title="Create Payment Intent">
+    ```javascript
+    const response = await fetch('https://your-api/stripe_create_payment_intent', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        data: {
+          amount: 200.00,
+          currency: 'usd',
+          description: 'Ticket purchase for Summer Festival',
+          metadata: {
+            event_id: 'event_123',
+            order_id: 'order_789',
+            customer_email: 'customer@example.com'
+          }
+        }
+      })
+    });
+
+    const result = await response.json();
+    const clientSecret = result.data.client_secret;
+    ```
+
+    **Source**: `functions/banking/stripe/api_stripe.js:23-77`
+  </Step>
+
+  <Step title="Confirm Payment on Frontend">
+    Use Stripe.js to complete payment:
+
+    ```javascript
+    const stripe = Stripe('pk_test_...');
+    
+    const {error} = await stripe.confirmCardPayment(clientSecret, {
+      payment_method: {
+        card: cardElement,
+        billing_details: {
+          name: 'John Customer',
+          email: 'customer@example.com'
+        }
+      }
+    });
+
+    if (error) {
+      console.error('Payment failed:', error);
+    } else {
+      console.log('Payment succeeded!');
+    }
+    ```
+  </Step>
+
+  <Step title="Verify Payment Backend">
+    Confirm payment was successful:
+
+    ```javascript
+    const verifyResponse = await fetch('https://your-api/stripe_confirm_payment', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          payment_intent_id: 'pi_123abc'
+        }
+      })
+    });
+
+    const verification = await verifyResponse.json();
+    
+    if (verification.data.success) {
+      // Payment confirmed, proceed with order
+      console.log('Payment verified:', verification.data.payment_intent);
+    }
+    ```
+
+    **Source**: `functions/banking/stripe/api_stripe.js:83-143`
+  </Step>
+</Steps>
+
+<Warning>
+  Always verify payment status on the backend before finalizing orders. Frontend payment confirmation alone is not sufficient for security.
+</Warning>
+
+### Bank Transfer Payment
+
+```javascript
+const transaction = {
+  amount: 200.00,
+  amount_currency: "USD",
+  amount_exchange: 200.00,
+  amount_exchange_rate: 1.0,
+  payment_id: "bank_transfer",
+  payment_name: "Bank Transfer",
+  payment_data: {
+    bank: "Bank of America",
+    account_number: "****1234",
+    reference_number: "REF123456"
+  },
+  custody_account: {...},
+  status: true,
+  point_sale_tmt: false
+};
+```
+
+### Mobile Payment (Pago Móvil)
+
+```javascript
+const transaction = {
+  amount: 200.00,
+  amount_currency: "VEF",
+  amount_exchange: 8000.00, // Amount in VEF
+  amount_exchange_rate: 40.0, // USD to VEF rate
+  payment_id: "pago_movil",
+  payment_name: "Pago Móvil",
+  payment_data: {
+    bank: "Banco de Venezuela",
+    phone: "+58412345678",
+    reference_number: "REF789012"
+  },
+  custody_account: {...},
+  status: true,
+  point_sale_tmt: false
+};
+```
+
+## Transaction Generation
+
+After order creation, transactions are automatically generated:
+
+```javascript
+// Automatic call from order_process
+const TransactionData = [
+  {
+    amount: 200.00,
+    client_id: "client_uid",
+    client_name: "Doe Events LLC",
+    event_id: "event_123",
+    event_name: "Summer Festival",
+    office_id: "office_456",
+    office_name: "Main Office",
+    order_id: "order_789",
+    payment_id: "stripe",
+    payment_name: "Credit Card",
+    payment_data: {...},
+    custody_account: {...},
+    amount_currency: "USD",
+    amount_exchange: 200.00,
+    amount_exchange_rate: 1.0,
+    status: true
+  }
+];
+
+// Creates:
+// 1. Record in orders_transactions collection
+// 2. Record in custody_accounts/{id}/transactions
+// 3. Updates ticket status to sold
+// 4. Adds tickets to user collection
+```
+
+**Source**: `functions/transactions/transactions.js:31-171`
+
+## Ticket Assignment
+
+When an order is processed, tickets are automatically assigned:
+
+### Ticket Status Update
+
+```javascript
+// Ticket ledger updated with 'sold' action
+ticket.ledger.push({
+  date: Timestamp.now(),
+  action: 'sold',
+  metadata: {}
+});
+
+// Ticket status changed
+ticket.status = false; // false = sold/unavailable
+ticket.date.updated = Timestamp.now();
+```
+
+**Source**: `functions/transactions/transactions.js:94-131`
+
+### User Ticket Assignment
+
+```javascript
+// Tickets copied to user's collection
+await db.collection('u_users')
+  .doc(user_uid)
+  .collection('tickets')
+  .doc(ticket_id)
+  .set(ticketData);
+```
+
+**Source**: `functions/transactions/transactions.js:141-166`
+
+## Order Management
+
+### Retrieve User Orders
+
+```javascript
+const response = await fetch('https://your-api/app_list_orders', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      userd_id: "user_uid"
+    }
+  })
+});
+
+const orders = await response.json();
+console.log('User orders:', orders.data.ordenes);
+```
+
+### Filter Orders by Event
+
+```javascript
+const response = await fetch('https://your-api/app_list_orders_events', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      userd_id: "user_uid",
+      event_id: "event_123"
+    }
+  })
+});
+```
+
+**Source**: `functions/app_users/app_user.js:84-126`
+
+## Gift and Corporate Sales
+
+Handle special order types:
+
+### Gift Tickets
+
+```javascript
+const giftOrder = {
+  ...orderData,
+  is_gift: true,
+  purchaser_info: {
+    email: "buyer@example.com",
+    name: "Gift Buyer"
+  },
+  recipient_info: {
+    email: "recipient@example.com",
+    name: "Gift Recipient",
+    message: "Happy Birthday!"
+  }
+};
+```
+
+### Corporate Sales
+
+```javascript
+const corporateOrder = {
+  ...orderData,
+  is_corporate: true,
+  purchaser_info: {
+    company_name: "ABC Corporation",
+    company_id: "corp_123",
+    email: "corporate@example.com"
+  }
+};
+```
+
+### Courtesy Tickets
+
+```javascript
+const courtesyOrder = {
+  ...orderData,
+  is_courtesy: true,
+  amount: 0,
+  transactions: [] // No payment required
+};
+```
+
+**Source**: `functions/orders/order.js:100-105`
+
+## Cost Distribution
+
+Understand how revenue is split:
+
+### Fixed Cost Allocation
+
+```javascript
+// Example: $5000 fixed costs, $1000 sale
+// All $1000 goes to fixed costs first
+const fixedCostBalance = 5000;
+const fixedCostCollected = 0;
+const saleAmount = 1000;
+
+if (fixedCostBalance - fixedCostCollected >= saleAmount) {
+  // 100% to TMT for fixed costs
+  tmtFixed = 1000;
+  clientVariable = 0;
+}
+```
+
+### Variable Cost Allocation
+
+```javascript
+// Example: Fixed costs covered, 10% TMT / 90% Client split
+const remainingAmount = 1000;
+const tmtPercentage = 10;
+const clientPercentage = 90;
+
+tmtVariable = remainingAmount * 0.10; // 100
+clientVariable = remainingAmount * 0.90; // 900
+```
+
+**Source**: `functions/orders/order.js:235-377`
+
+## Best Practices
+
+1. **Ticket Locking**: Always lock tickets before creating an order
+2. **Payment Verification**: Verify payment status on backend
+3. **Error Handling**: Handle payment failures gracefully
+4. **Transaction Logging**: Keep detailed transaction logs
+5. **User Communication**: Send confirmation emails after successful purchases
+6. **Inventory Management**: Check ticket availability before proceeding
+
+<Tip>
+  Implement a timeout mechanism for locked tickets (5-10 minutes) to automatically release them if checkout is not completed.
+</Tip>
+
+## Common Error Scenarios
+
+| Error | Cause | Solution |
+|-------|-------|----------|
+| Tickets not available | Already sold or locked | Refresh inventory and select different tickets |
+| Payment failed | Card declined or insufficient funds | Retry with different payment method |
+| Order timeout | Took too long to complete | Start new checkout process |
+| Invalid custody account | Account configuration error | Verify account setup |
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Payment Processing" icon="credit-card" href="/guides/payment-processing">
+    Deep dive into payment integration
+  </Card>
+  <Card title="Access Control" icon="shield-check" href="/guides/access-control">
+    Manage event access and ticket validation
+  </Card>
+</CardGroup>

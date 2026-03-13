@@ -1,0 +1,418 @@
+---
+title: 'Event Creation'
+description: 'Complete guide to creating and configuring events in the TMT Platform'
+---
+
+## Overview
+
+Events are the core entities in the TMT Platform. This guide covers the complete event creation workflow, from initial setup to ticket generation.
+
+## Event Lifecycle
+
+Events in TMT Platform go through several status phases:
+
+1. **Instantiated**: Initial event creation
+2. **Active**: Event is live and accepting ticket sales
+3. **In Progress**: Event is currently happening
+4. **Finished**: Event has concluded
+5. **Cancelled**: Event was cancelled
+
+## Creating an Event
+
+<Steps>
+  <Step title="Prepare Event Data">
+    Gather all required information for your event:
+
+    ```javascript
+    const eventData = {
+      client_id: "client_uid_here",
+      client_name: "Doe Events LLC",
+      event: {
+        name: "Summer Music Festival 2026",
+        description: "The biggest outdoor music festival of the year",
+        media: {
+          poster: "https://storage.example.com/poster.jpg",
+          banner: "https://storage.example.com/banner.jpg",
+          thumbnail: "https://storage.example.com/thumb.jpg"
+        }
+      },
+      date_start: "2026-07-15T18:00:00Z",
+      date_end: "2026-07-15T23:00:00Z",
+      venue: {
+        name: "Central Park",
+        address: "Central Park, New York, NY",
+        city: "New York",
+        country: "USA",
+        capacity: 10000
+      },
+      type: "concert",
+      type_metadata: {
+        genre: "Rock/Pop",
+        artists: ["Band A", "Band B"]
+      },
+      status: "instantiated"
+    };
+    ```
+  </Step>
+
+  <Step title="Create Event Document">
+    Create the event in Firestore:
+
+    ```javascript
+    const eventRef = await db.collection('events').add({
+      ...eventData,
+      date: {
+        created: Timestamp.now(),
+        updated: null
+      },
+      counter_transactions: 0,
+      counter_tickets: 0
+    });
+
+    const eventId = eventRef.id;
+    console.log('Event created with ID:', eventId);
+    ```
+  </Step>
+
+  <Step title="Configure Zones and Seating">
+    Set up ticket zones and seating configuration:
+
+    ```javascript
+    await db.collection('events').doc(eventId)
+      .collection('setup').doc('zones')
+      .set({
+        status: true,
+        seats_allocated: 1000,
+        zone: [
+          {
+            id: "VIP",
+            name: "VIP Section",
+            description: "Premium seating with exclusive access",
+            color: "#FFD700",
+            seats: 100,
+            price: 150.00
+          },
+          {
+            id: "GA",
+            name: "General Admission",
+            description: "Standard event access",
+            color: "#4169E1",
+            seats: 900,
+            price: 50.00
+          }
+        ]
+      });
+    ```
+  </Step>
+
+  <Step title="Configure Financial Setup">
+    Define cost structure and payment distribution:
+
+    ```javascript
+    await db.collection('events').doc(eventId)
+      .collection('setup').doc('financial')
+      .set({
+        date: {
+          created: Timestamp.now(),
+          updated: null
+        },
+        fixed_cost_balance: 5000.00,
+        fixed_cost_collected: 0,
+        costs_fixed: [
+          {
+            name: "Venue Rental",
+            value_total: 3000.00
+          },
+          {
+            name: "Sound & Lighting",
+            value_total: 2000.00
+          }
+        ],
+        costs_variables: [
+          {
+            entity: "TMT",
+            name: "Platform Fee",
+            value: 10 // percentage
+          },
+          {
+            entity: "Cliente",
+            name: "Event Revenue",
+            value: 90 // percentage
+          }
+        ]
+      });
+    ```
+
+    **Source**: `functions/orders/order.js:235-403`
+  </Step>
+</Steps>
+
+## Generating Tickets
+
+Once your event is configured, generate tickets based on zone configuration.
+
+<Steps>
+  <Step title="Call Ticket Generation Endpoint">
+    ```javascript
+    const response = await fetch('https://your-api/tickets_generate', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        data: {
+          idevent: eventId
+        }
+      })
+    });
+    ```
+  </Step>
+
+  <Step title="Ticket Generation Process">
+    The system automatically:
+    
+    1. Reads zone configuration from `events/{eventId}/setup/zones`
+    2. Generates individual tickets for each seat in each zone
+    3. Creates tickets in both Firestore and PostgreSQL
+    4. Initializes ticket ledger with "generated" action
+
+    **Ticket Structure**:
+    ```javascript
+    {
+      ticket_id: "event_123-ticket_456",
+      event_id: "event_123",
+      event_name: "Summer Music Festival 2026",
+      zone: "VIP",
+      color: "#FFD700",
+      seat_id: "VIP-1",
+      seat_row: "por asignar",
+      status: true, // true = available
+      date_start: Timestamp,
+      date_end: Timestamp,
+      date: {
+        created: Timestamp.now(),
+        updated: null
+      },
+      ledger: [
+        {
+          date: Timestamp.now(),
+          action: "generated",
+          metadata: ""
+        }
+      ]
+    }
+    ```
+
+    **Source**: `functions/events/tickets/tickets_generate.js:28-113`
+  </Step>
+
+  <Step title="Verify Ticket Generation">
+    ```javascript
+    const result = await response.json();
+    
+    if (result.status === 200) {
+      console.log(result.message); // "Se Generaron: 1000"
+      console.log('Tickets generated successfully');
+    }
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  Tickets are generated with `status: true` meaning they are available for purchase. When sold, the status changes to `false`.
+</Note>
+
+## Ticket Locking Mechanism
+
+Implement a ticket reservation system to prevent double-booking during checkout.
+
+<Steps>
+  <Step title="Lock Tickets">
+    When a user starts checkout, lock the selected tickets:
+
+    ```javascript
+    const response = await fetch('https://your-api/tickets_lock', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        data: {
+          ticketd_reserved: [
+            "event_123-ticket_456",
+            "event_123-ticket_457"
+          ],
+          reserved_time: 600 // seconds (10 minutes)
+        }
+      })
+    });
+    ```
+
+    **Source**: `functions/events/tickets/tickets_generate.js:191-246`
+  </Step>
+
+  <Step title="Handle Lock Response">
+    ```javascript
+    const result = await response.json();
+    
+    if (result.status === 200) {
+      // Tickets successfully locked
+      console.log('Locked tickets:', result.data.tickets);
+    } else if (result.status === 400) {
+      // Some tickets not available
+      console.log('Unavailable tickets:', result.data.nodisponible);
+    }
+    ```
+  </Step>
+
+  <Step title="Unlock on Timeout or Cancellation">
+    Unlock tickets if checkout is abandoned:
+
+    ```javascript
+    // Manual unlock
+    await fetch('https://your-api/tickets_unlock_param', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          ticketd_reserved: [
+            "event_123-ticket_456",
+            "event_123-ticket_457"
+          ]
+        }
+      })
+    });
+
+    // Automatic cleanup of expired locks
+    await fetch('https://your-api/tickets_unlock', {
+      method: 'POST',
+      body: JSON.stringify({ data: {} })
+    });
+    ```
+
+    **Source**: `functions/events/tickets/tickets_generate.js:248-257, 277-292`
+  </Step>
+</Steps>
+
+<Warning>
+  Always implement ticket locking during checkout to prevent race conditions. Locks automatically expire after the specified `reserved_time`.
+</Warning>
+
+## Listing Event Tickets
+
+### Get All Tickets for Event
+
+```javascript
+const response = await fetch('https://your-api/tickets_list_event', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    data: {
+      event_id: "event_123"
+    }
+  })
+});
+
+const result = await response.json();
+console.log('Total tickets:', result.data.response.length);
+```
+
+**Source**: `functions/events/tickets/tickets_generate.js:115-129`
+
+### Get Available Tickets for Sales
+
+Includes locking status:
+
+```javascript
+const response = await fetch('https://your-api/tickets_list_event_sales', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      event_id: "event_123"
+    }
+  })
+});
+
+// Response includes:
+// - status: true/false (available/sold)
+// - status_real: actual ticket status
+// - status_offline: offline sales status
+```
+
+**Source**: `functions/events/tickets/tickets_generate.js:259-275`
+
+## Event Financial Management
+
+### Cost Distribution Model
+
+The TMT Platform uses a two-tier cost distribution:
+
+1. **Fixed Costs**: Covered first from revenue
+   - Platform fees
+   - Venue costs
+   - Equipment rental
+
+2. **Variable Costs**: Percentage-based after fixed costs
+   - TMT commission
+   - Client revenue share
+
+**Example Flow**:
+```javascript
+// For a $1000 transaction with:
+// - Fixed cost remaining: $500
+// - TMT variable: 10%
+// - Client variable: 90%
+
+// Distribution:
+// 1. $500 to TMT (fixed cost)
+// 2. $50 to TMT (10% of remaining $500)
+// 3. $450 to Client (90% of remaining $500)
+```
+
+**Source**: `functions/orders/order.js:250-376`
+
+### Query Financial Split
+
+```javascript
+const response = await fetch('https://your-api/split_queries', {
+  method: 'POST',
+  body: JSON.stringify({
+    data: {
+      event_id: "event_123",
+      from: "2026-07-01T00:00:00Z",
+      to: "2026-07-31T23:59:59Z"
+    }
+  })
+});
+
+const result = await response.json();
+console.log('Fixed cost total:', result.data.total_cost_fijo);
+console.log('Variable TMT:', result.data.total_cost_variable_tmt);
+console.log('Variable Client:', result.data.total_cost_variable_cliente);
+```
+
+**Source**: `functions/orders/order.js:459-543`
+
+## Best Practices
+
+1. **Zone Configuration**: Set up zones before generating tickets
+2. **Capacity Planning**: Ensure `seats_allocated` matches sum of zone seats
+3. **Financial Setup**: Configure cost structure before activating sales
+4. **Ticket Locking**: Always implement 5-10 minute locks during checkout
+5. **Status Management**: Properly transition events through lifecycle states
+
+<Tip>
+  Generate tickets immediately after finalizing zone configuration. Tickets cannot be generated if zones are not properly configured.
+</Tip>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Ticket Sales" icon="cart-shopping" href="/guides/ticket-sales">
+    Learn how to process ticket sales
+  </Card>
+  <Card title="Access Control" icon="shield-check" href="/guides/access-control">
+    Set up event access control
+  </Card>
+</CardGroup>

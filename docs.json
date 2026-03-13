@@ -1,122 +1,136 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "TMT Platform",
+  "theme": "sequoia",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#2563eb",
+    "light": "#60a5fa",
+    "dark": "#1e40af"
   },
   "favicon": "/favicon.svg",
-  "navigation": {
-    "tabs": [
-      {
-        "tab": "Guides",
-        "groups": [
-          {
-            "group": "Getting started",
-            "pages": [
-              "index",
-              "quickstart",
-              "development"
-            ]
-          },
-          {
-            "group": "Customization",
-            "pages": [
-              "essentials/settings",
-              "essentials/navigation"
-            ]
-          },
-          {
-            "group": "Writing content",
-            "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
-            ]
-          },
-          {
-            "group": "AI tools",
-            "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "API reference",
-        "groups": [
-          {
-            "group": "API documentation",
-            "pages": [
-              "api-reference/introduction"
-            ]
-          },
-          {
-            "group": "Endpoint examples",
-            "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
-            ]
-          }
-        ]
-      }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
   "logo": {
     "light": "/logo/light.svg",
     "dark": "/logo/dark.svg"
   },
   "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
     "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
+      "type": "github",
+      "href": "https://github.com/Zeto96/tmt-doc-5"
     }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
   },
   "footer": {
     "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
+      "github": "https://github.com/Zeto96/tmt-doc-5"
     }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/authentication",
+              "concepts/events",
+              "concepts/tickets",
+              "concepts/orders",
+              "concepts/transactions"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/user-management",
+              "guides/event-creation",
+              "guides/ticket-sales",
+              "guides/payment-processing",
+              "guides/access-control"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "User Management",
+            "pages": [
+              "api/users/create-client",
+              "api/users/create-collaborator",
+              "api/users/create-staff",
+              "api/users/validate-user",
+              "api/users/update-user"
+            ]
+          },
+          {
+            "group": "Events & Tickets",
+            "pages": [
+              "api/events/tickets-generate",
+              "api/events/tickets-management",
+              "api/events/access-control",
+              "api/events/virtual-office",
+              "api/events/offline-office"
+            ]
+          },
+          {
+            "group": "Orders & Transactions",
+            "pages": [
+              "api/orders/order-management",
+              "api/transactions/transactions",
+              "api/transactions/validate"
+            ]
+          },
+          {
+            "group": "Payment Processing",
+            "pages": [
+              "api/payments/stripe",
+              "api/payments/mercantil",
+              "api/payments/banco-venezuela"
+            ]
+          },
+          {
+            "group": "Billing & Conciliation",
+            "pages": [
+              "api/billing/emission",
+              "api/conciliation/process",
+              "api/conciliation/reports"
+            ]
+          },
+          {
+            "group": "Analytics & Reports",
+            "pages": [
+              "api/indicators/sales",
+              "api/indicators/platform",
+              "api/portals/client-portal"
+            ]
+          },
+          {
+            "group": "Mobile App",
+            "pages": [
+              "api/app/authentication",
+              "api/app/orders",
+              "api/app/tickets",
+              "api/app/transfers"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
+              "api/integrations/seatsio",
+              "api/integrations/exchange-rates"
+            ]
+          }
+        ]
+      }
+    ]
   }
 }

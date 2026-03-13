@@ -1,0 +1,208 @@
+---
+title: 'Create Client'
+api: 'POST /create_client'
+description: 'Create a new client user account with authentication and Firestore profile'
+---
+
+## Overview
+
+Creates a new client user in the TMT Platform. This function creates both a Firebase Authentication account and a Firestore document in the `u_clients` collection with comprehensive client information including commercial, fiscal, and banking details.
+
+## Request
+
+The request body should be wrapped in a `data` object:
+
+### Parameters
+
+<ParamField body="name" type="string" required>
+  Full legal name of the client
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Client's email address (used for authentication)
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Password for the authentication account
+</ParamField>
+
+<ParamField body="name_commercial" type="string" required>
+  Commercial or business name
+</ParamField>
+
+<ParamField body="phone" type="string" required>
+  Contact phone number
+</ParamField>
+
+<ParamField body="status" type="boolean" required>
+  Account activation status
+</ParamField>
+
+<ParamField body="id" type="string" required>
+  Government-issued identification number
+</ParamField>
+
+<ParamField body="id_type" type="string" required>
+  Type of identification document
+</ParamField>
+
+<ParamField body="city" type="string" required>
+  City for the client's address
+</ParamField>
+
+<ParamField body="country" type="string" required>
+  Country for the client's address
+</ParamField>
+
+<ParamField body="line" type="string" required>
+  Street address line
+</ParamField>
+
+<ParamField body="zip_code" type="string" required>
+  Postal/ZIP code
+</ParamField>
+
+<ParamField body="account_type" type="string" required>
+  Type of client account
+</ParamField>
+
+<ParamField body="commercial_registry" type="string" required>
+  Commercial registry information
+</ParamField>
+
+<ParamField body="last_assembly_minutes" type="string" required>
+  Reference to last assembly minutes document
+</ParamField>
+
+<ParamField body="fiscal_info" type="object" required>
+  Fiscal and tax-related information
+</ParamField>
+
+<ParamField body="commercial_license" type="string" required>
+  Commercial license number or reference
+</ParamField>
+
+<ParamField body="taxpayer_type" type="string" required>
+  Classification of taxpayer
+</ParamField>
+
+<ParamField body="legal_representative" type="object" required>
+  Information about the legal representative
+</ParamField>
+
+<ParamField body="contact_person" type="object" required>
+  Primary contact person details
+</ParamField>
+
+<ParamField body="bank_accounts" type="array" required>
+  Array of bank account information objects
+</ParamField>
+
+## Response
+
+### Success Response (200)
+
+<ResponseField name="message" type="string">
+  Success message with the created user ID
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Response data object
+  
+  <ResponseField name="data.uid" type="string">
+    The Firebase Authentication UID of the newly created client
+  </ResponseField>
+</ResponseField>
+
+### Error Response (400)
+
+<ResponseField name="message" type="string">
+  Error message in Spanish: "Error creando nuevo usuario:"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (400)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Error data object
+  
+  <ResponseField name="data.error" type="object">
+    Firebase Authentication error details
+  </ResponseField>
+</ResponseField>
+
+## Code Example
+
+```javascript
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+const functions = getFunctions();
+const createClient = httpsCallable(functions, 'create_client');
+
+const clientData = {
+  name: "Empresa Ejemplo S.A.",
+  email: "cliente@ejemplo.com",
+  password: "securePassword123",
+  name_commercial: "Ejemplo Corp",
+  phone: "+50612345678",
+  status: true,
+  id: "3-0101-0123",
+  id_type: "cedula_juridica",
+  city: "San José",
+  country: "Costa Rica",
+  line: "Avenida Central, Calle 5",
+  zip_code: "10101",
+  account_type: "empresa",
+  commercial_registry: "REG-12345",
+  last_assembly_minutes: "ACTA-2026-01",
+  fiscal_info: {
+    taxId: "3-0101-0123",
+    taxRegime: "general"
+  },
+  commercial_license: "LIC-98765",
+  taxpayer_type: "juridico",
+  legal_representative: {
+    name: "Juan Pérez",
+    id: "1-0234-0567"
+  },
+  contact_person: {
+    name: "María González",
+    email: "maria@ejemplo.com",
+    phone: "+50687654321"
+  },
+  bank_accounts: [
+    {
+      bank: "Banco Nacional",
+      accountNumber: "100-01-000-123456",
+      accountType: "corriente"
+    }
+  ]
+};
+
+try {
+  const result = await createClient({ data: clientData });
+  console.log('Client created:', result.data);
+  // Output: { message: " Ingresado con el ID: xyz123 .", status: 200, data: { uid: "xyz123" } }
+} catch (error) {
+  console.error('Error creating client:', error);
+}
+```
+
+## Implementation Details
+
+- **Collection**: `u_clients`
+- **Authentication**: Creates a Firebase Auth user account
+- **Timestamp**: Automatically sets creation timestamp
+- **Initial Counters**: Initializes collaborators, contracts, and events counters to 0
+- **CORS**: Enabled for all origins
+
+## Related Functions
+
+- [Create Collaborator](/api/users/create-collaborator)
+- [Update User](/api/users/update-user)
+- [Validate User](/api/users/validate-user)

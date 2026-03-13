@@ -1,0 +1,118 @@
+---
+title: Introduction
+description: Welcome to the TMT Platform documentation - a comprehensive event ticketing and management system built on Firebase Cloud Functions
+---
+
+<img
+  className="block dark:hidden"
+  src="/logo/light.svg"
+  alt="TMT Platform"
+  style={{ maxWidth: '200px', marginBottom: '2rem' }}
+/>
+<img
+  className="hidden dark:block"
+  src="/logo/dark.svg"
+  alt="TMT Platform"
+  style={{ maxWidth: '200px', marginBottom: '2rem' }}
+/>
+
+# Welcome to TMT Platform
+
+TMT Platform is a powerful Firebase Cloud Functions-based API that provides a complete solution for event ticketing, management, and payment processing. Built for scale and reliability, it handles everything from ticket generation to financial conciliation.
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Multi-Channel Sales" icon="ticket" iconType="duotone">
+    Sell tickets online, through box offices, virtual offices, and offline channels with real-time inventory management
+  </Card>
+  <Card title="Access Control" icon="shield-check" iconType="duotone">
+    Real-time ticket validation, check-in/check-out tracking, and comprehensive access control for events
+  </Card>
+  <Card title="Payment Processing" icon="credit-card" iconType="duotone">
+    Integrated payment processing with Stripe for international payments and local Venezuelan banks (Mercantil, BDV)
+  </Card>
+  <Card title="Automated Billing" icon="file-invoice" iconType="duotone">
+    Automatic invoice generation with TFHKA digital billing integration and comprehensive financial reconciliation
+  </Card>
+  <Card title="Seating Management" icon="couch" iconType="duotone">
+    Full integration with Seats.io for venue mapping, seat selection, and reserved seating management
+  </Card>
+  <Card title="Mobile App API" icon="mobile" iconType="duotone">
+    Complete API for mobile applications with ticket transfers, order management, and event browsing
+  </Card>
+  <Card title="Analytics & Reports" icon="chart-line" iconType="duotone">
+    Comprehensive sales analytics, platform indicators, and customizable reporting dashboards
+  </Card>
+  <Card title="Role-Based Access" icon="users" iconType="duotone">
+    Multi-tier user management with clients, collaborators, and staff roles with granular permissions
+  </Card>
+</CardGroup>
+
+## Platform Architecture
+
+TMT Platform is built on Firebase Cloud Functions (v2) with the following technology stack:
+
+- **Runtime**: Node.js 22
+- **Database**: Firebase Firestore + PostgreSQL (Cloud SQL)
+- **Authentication**: Firebase Auth
+- **Storage**: Firebase Storage
+- **Payments**: Stripe, Banco Mercantil, Banco de Venezuela
+- **Seating**: Seats.io integration
+- **Billing**: TFHKA digital invoicing
+
+## Use Cases
+
+<AccordionGroup>
+  <Accordion title="Event Organizers">
+    Manage events from creation to completion with automated ticket generation, multi-channel sales, real-time reporting, and integrated payment processing
+  </Accordion>
+  
+  <Accordion title="Venues">
+    Control access to venues with real-time check-in systems, capacity management, and detailed attendance tracking
+  </Accordion>
+  
+  <Accordion title="Box Office Operations">
+    Run physical and virtual box offices with inventory management, offline support, and automatic synchronization
+  </Accordion>
+  
+  <Accordion title="Mobile Applications">
+    Build customer-facing mobile apps with ticket purchasing, digital ticket management, and peer-to-peer transfers
+  </Accordion>
+  
+  <Accordion title="Financial Management">
+    Automate financial operations with transaction tracking, payment reconciliation, and regulatory-compliant invoicing
+  </Accordion>
+</AccordionGroup>
+
+## Getting Started
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get up and running with TMT Platform in minutes
+  </Card>
+  <Card title="Architecture" icon="sitemap" href="/architecture">
+    Understand the system architecture and data flow
+  </Card>
+  <Card title="Core Concepts" icon="book" href="/concepts/authentication">
+    Learn about authentication, events, tickets, and more
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/users/create-client">
+    Explore the complete API documentation
+  </Card>
+</CardGroup>
+
+## Support & Community
+
+<Note>
+  This documentation covers the Firebase Cloud Functions API. For platform-specific implementation details, refer to the source repository.
+</Note>
+
+<CardGroup cols={2}>
+  <Card title="GitHub Repository" icon="github" href="https://github.com/Zeto96/tmt-doc-5">
+    View the source code and contribute
+  </Card>
+  <Card title="Report Issues" icon="bug" href="https://github.com/Zeto96/tmt-doc-5/issues">
+    Found a bug? Let us know
+  </Card>
+</CardGroup>

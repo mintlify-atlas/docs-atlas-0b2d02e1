@@ -1,0 +1,346 @@
+---
+title: 'Validate User'
+description: 'Validate user existence, account type, and email verification'
+---
+
+## Overview
+
+Provides multiple validation endpoints for user verification in the TMT Platform. These functions check user existence, validate account types, manage session IDs, and verify user email addresses.
+
+## Validate User Platform
+
+### API Endpoint
+
+`POST /validate_user_platform`
+
+### Description
+
+Validates if a user exists in a specific platform collection based on their email address.
+
+### Request Parameters
+
+<ParamField body="platform" type="string" required>
+  Collection name to search (e.g., "u_clients", "u_collaborators", "u_staff")
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Email address to validate
+</ParamField>
+
+### Response
+
+#### Success Response (200)
+
+<ResponseField name="message" type="string">
+  "User allowed"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.valido" type="boolean">
+    true if user exists in the platform
+  </ResponseField>
+</ResponseField>
+
+#### Error Response (400)
+
+<ResponseField name="message" type="string">
+  "User not allowed"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (400)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.valido" type="boolean">
+    false if user does not exist
+  </ResponseField>
+</ResponseField>
+
+### Code Example
+
+```javascript
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+const functions = getFunctions();
+const validateUserPlatform = httpsCallable(functions, 'validate_user_platform');
+
+const validationData = {
+  platform: "u_clients",
+  email: "cliente@ejemplo.com"
+};
+
+try {
+  const result = await validateUserPlatform({ data: validationData });
+  console.log('Validation result:', result.data);
+  // Output: { message: "User allowed", status: 200, data: { valido: true } }
+} catch (error) {
+  console.error('Validation error:', error);
+}
+```
+
+---
+
+## Validate User Type
+
+### API Endpoint
+
+`POST /validate_user_type`
+
+### Description
+
+Validates if a user exists in a specific platform collection and has a specific account type.
+
+### Request Parameters
+
+<ParamField body="platform" type="string" required>
+  Collection name to search (e.g., "u_clients", "u_collaborators", "u_staff")
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Email address to validate
+</ParamField>
+
+<ParamField body="account_type" type="string" required>
+  Expected account type (e.g., "admin", "colaborador", "empresa")
+</ParamField>
+
+### Response
+
+#### Success Response (200)
+
+<ResponseField name="message" type="string">
+  "User allowed"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.valido" type="boolean">
+    true if user exists with the specified account type
+  </ResponseField>
+</ResponseField>
+
+#### Error Response (400)
+
+<ResponseField name="message" type="string">
+  "User not allowed"
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (400)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.valido" type="boolean">
+    false if user does not exist or account type does not match
+  </ResponseField>
+</ResponseField>
+
+### Code Example
+
+```javascript
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+const functions = getFunctions();
+const validateUserType = httpsCallable(functions, 'validate_user_type');
+
+const typeValidationData = {
+  platform: "u_staff",
+  email: "admin@tmtplatform.com",
+  account_type: "admin"
+};
+
+try {
+  const result = await validateUserType({ data: typeValidationData });
+  console.log('Type validation result:', result.data);
+  // Output: { message: "User allowed", status: 200, data: { valido: true } }
+} catch (error) {
+  console.error('Type validation error:', error);
+}
+```
+
+---
+
+## Set Session ID
+
+### API Endpoint
+
+`POST /setSessionId` (callable function)
+
+### Description
+
+Sets a session ID for an authenticated user, storing it both in Firestore and as a custom claim in Firebase Authentication.
+
+### Request Parameters
+
+<ParamField body="sessionId" type="string" required>
+  The session ID to set for the authenticated user
+</ParamField>
+
+### Authentication
+
+This function requires an authenticated user. It will throw an `unauthenticated` error if called without proper authentication.
+
+### Response
+
+<ResponseField name="success" type="boolean">
+  true if the session ID was successfully set
+</ResponseField>
+
+### Code Example
+
+```javascript
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getAuth } from 'firebase/auth';
+
+const functions = getFunctions();
+const auth = getAuth();
+const setSessionId = httpsCallable(functions, 'setSessionId');
+
+// User must be authenticated
+if (auth.currentUser) {
+  const sessionData = {
+    sessionId: "session_abc123xyz789"
+  };
+  
+  try {
+    const result = await setSessionId(sessionData);
+    console.log('Session ID set:', result.data);
+    // Output: { success: true }
+  } catch (error) {
+    console.error('Error setting session ID:', error);
+  }
+} else {
+  console.error('User must be authenticated');
+}
+```
+
+---
+
+## Validate User Email
+
+### API Endpoint
+
+`POST /validate_user_email`
+
+### Description
+
+Validates a collaborator's email address and activates their account by setting their status to `true`. This is typically used for email verification workflows.
+
+### Request Parameters
+
+<ParamField body="uid_user" type="string" required>
+  The UID of the user to validate
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  The email address to verify
+</ParamField>
+
+### Response
+
+#### Success Response (200)
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.message" type="string">
+    "Usuario validado y actualizado correctamente."
+  </ResponseField>
+  
+  <ResponseField name="data.status" type="number">
+    200
+  </ResponseField>
+</ResponseField>
+
+#### Error Responses
+
+**Missing Parameters (400)**
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.message" type="string">
+    "El UID y el correo son obligatorios."
+  </ResponseField>
+  
+  <ResponseField name="data.status" type="number">
+    400
+  </ResponseField>
+</ResponseField>
+
+**User Not Found (404)**
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.message" type="string">
+    "Usuario no encontrado."
+  </ResponseField>
+  
+  <ResponseField name="data.status" type="number">
+    404
+  </ResponseField>
+</ResponseField>
+
+**Email Mismatch (403)**
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.message" type="string">
+    "El correo electrónico no coincide."
+  </ResponseField>
+  
+  <ResponseField name="data.status" type="number">
+    403
+  </ResponseField>
+</ResponseField>
+
+**Internal Error (500)**
+
+<ResponseField name="data" type="object">
+  <ResponseField name="data.message" type="string">
+    "Error interno del servidor."
+  </ResponseField>
+  
+  <ResponseField name="data.status" type="number">
+    500
+  </ResponseField>
+</ResponseField>
+
+### Code Example
+
+```javascript
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+const functions = getFunctions();
+const validateUserEmail = httpsCallable(functions, 'validate_user_email');
+
+const emailValidationData = {
+  uid_user: "abc123xyz",
+  email: "colaborador@ejemplo.com"
+};
+
+try {
+  const result = await validateUserEmail({ data: emailValidationData });
+  console.log('Email validation result:', result.data);
+  // Output: { data: { message: "Usuario validado y actualizado correctamente.", status: 200 } }
+} catch (error) {
+  console.error('Email validation error:', error);
+}
+```
+
+## Implementation Notes
+
+- **validate_user_platform**: Searches for user by email in specified collection
+- **validate_user_type**: Performs compound query filtering by both email and account_type
+- **setSessionId**: Requires authentication context; stores session in both Firestore and custom claims
+- **validate_user_email**: Only works with `u_collaborators` collection; updates status to `true` upon successful validation
+- All HTTP endpoints use CORS enabled for all origins
+
+## Related Functions
+
+- [Create Client](/api/users/create-client)
+- [Create Collaborator](/api/users/create-collaborator)
+- [Create Staff](/api/users/create-staff)
+- [Update User](/api/users/update-user)

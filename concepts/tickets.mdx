@@ -1,0 +1,644 @@
+---
+title: 'Tickets'
+description: 'Ticket generation, management, and lifecycle in the TMT Platform'
+icon: 'ticket'
+---
+
+## Overview
+
+Tickets are the fundamental unit of inventory in the TMT Platform. Each ticket represents a single admission right to an event. The platform provides sophisticated ticket generation, reservation, sales, and access control capabilities.
+
+## Ticket Data Structure
+
+<CodeGroup>
+```javascript Ticket Document
+{
+  ticket_id: "EVENT_ID-TICKET_ID",
+  event_id: "EVENT_ID",
+  event_name: "Event Name",
+  event_description: "Event details",
+  date_start: Timestamp,
+  date_end: Timestamp,
+  seat_id: "ZONE-01-123",
+  seat_row: "A" | "por asignar",
+  zone: "VIP Section",
+  color: "#FFD700",
+  status: true,  // true = available, false = sold
+  
+  // Customer information (populated on sale)
+  customer_email: "customer@example.com",
+  customer_id: "V-12345678",
+  customer_name: "Customer Name",
+  customer_phone: "+58-424-1234567",
+  customer_address: "Address",
+  customer_country: {
+    code: "ve",
+    name: "Venezuela",
+    key: 0
+  },
+  customer_id_type: "V",
+  
+  // Access control
+  access_status: false,  // Has entered venue
+  access_entry: false,   // Currently in venue
+  
+  // Ticket transfer
+  transferred: null | "online" | "offline",
+  
+  // Audit trail
+  ledger: [
+    {
+      date: Timestamp,
+      action: "generated" | "reserved" | "sold" | "accessed" | "came-out" | "transferred",
+      metadata: {...}
+    }
+  ],
+  
+  date: {
+    created: Timestamp,
+    updated: Timestamp
+  }
+}
+```
+</CodeGroup>
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:62-79`
+
+## Ticket Generation
+
+Tickets are generated in bulk based on event zone configuration:
+
+<Steps>
+  <Step title="Retrieve Zone Configuration">
+    Load zone setup from `events/{event_id}/setup/zones`:
+    
+    ```javascript
+    await db.collection(collection).doc(doc)
+      .collection(collection_1).doc(doc_1)
+      .get()
+      .then(async (snapshot) => {
+        const datos = snapshot.data();
+        if (datos.status) {
+          // Process zones
+        }
+      });
+    ```
+  </Step>
+  
+  <Step title="Generate Tickets per Zone">
+    Create individual ticket documents for each seat:
+    
+    ```javascript
+    await datos.zone.forEach(async (zone, index) => {
+      for (let i = 1; i <= zone.seats; i++) {
+        let idticket = db.collection(collection).doc();
+        idticket = idticket._path.segments[1];
+        
+        finalTicketsData = {
+          date: {
+            created: Timestamp.now(),
+            updated: ''
+          },
+          event_id: doc,
+          seat_id: zone.id + "-" + i,
+          status: true,
+          ticket_id: doc + "-" + idticket,
+          zone: zone.name,
+          color: zone.color,
+          ledger: [{
+            date: Timestamp.now(),
+            action: "generated",
+            metadata: ""
+          }]
+        };
+        
+        batch.set(writeTickets, finalTicketsData);
+      }
+    });
+    ```
+  </Step>
+  
+  <Step title="Dual Storage">
+    Store tickets in both Firestore and PostgreSQL:
+    - **Firestore:** Real-time access and updates
+    - **PostgreSQL:** Analytics and reporting queries
+  </Step>
+  
+  <Step title="Commit Batch">
+    Execute batch write for performance:
+    
+    ```javascript
+    if (tickects_gen == datos.seats_allocated) {
+      await batch.commit();
+      const response = await dbpostgres.sqltmt(
+        "insert", "tickets", campos, null, null, null, null, valores
+      );
+    }
+    ```
+  </Step>
+</Steps>
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:28-113`
+
+## Ticket Lifecycle
+
+Tickets progress through several states during their lifetime:
+
+### 1. Generated
+
+Initial state after creation. Ticket is available for sale.
+
+### 2. Blocked/Reserved
+
+Temporarily reserved during checkout process:
+
+```javascript
+exports.tickets_lock = functions.https.onRequest(async (req, res) => {
+  let ticketd_reserved = req.body.data.ticketd_reserved;
+  let reserved_time = req.body.data.reserved_time;
+  
+  // Verify tickets are available
+  const rows_tickets = await dbpostgres.sqltmt(
+    "select", "tickets", "status, ticket_id, ledger",
+    " ticket_id in(" + intickets + ")"
+  );
+  
+  // Check for unavailable tickets
+  rows_tickets.forEach(item => {
+    if (!item.status) {
+      nodisponible.push(item.ticket_id);
+    }
+  });
+  
+  // If all available, create block records
+  ticketd_reserved.forEach(async item => {
+    let locked_up = moment(Timestamp.now().toDate())
+      .add(reserved_time, 'seconds').format();
+    
+    await dbpostgres.sqltmt(
+      "insert", "tickets_blocked",
+      "ticket_id, locked_up, date_created",
+      null, null, null, null, valores
+    );
+  });
+});
+```
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:191-246`
+
+### 3. Unlocked
+
+Reservation expired or cancelled:
+
+```javascript
+exports.tickets_unlock = functions.https.onRequest(async (req, res) => {
+  let date_comparar = moment(Timestamp.now().toDate()).format();
+  
+  // Delete expired blocks
+  const rows_tickets_unlock = await dbpostgres.sqltmt(
+    "delete", "tickets_blocked", null,
+    " locked_up <= '" + date_comparar + "'"
+  );
+  
+  res.send({ message: "Actualizado", status: 200, data: { valido: true } });
+});
+```
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:248-257`
+
+### 4. Sold
+
+Ticket purchased and assigned to customer:
+
+```javascript
+// Update ticket with customer information
+batch.update(
+  db.collection('events').doc(arr_ids[0]).collection('tickets').doc(arr_ids[1]),
+  {
+    "customer_email": item.metadata.customer_email,
+    "customer_id": item.metadata.customer_id,
+    "customer_name": item.metadata.customer_name,
+    "customer_phone": item.metadata.customer_phone,
+    "date.updated": Timestamp.now()
+  }
+);
+
+// Add to ledger
+ledger.push({
+  date: Timestamp.now(),
+  action: 'sold',
+  metadata: "{}"
+});
+```
+
+**Source Reference:** `/functions/orders/order.js:195-220`
+
+### 5. Accessed
+
+Ticket used to enter venue:
+
+```javascript
+exports.tickets_access_control_in = functions.https.onRequest(async (req, res) => {
+  let ticket_id = req.body.data.ticket_id;
+  
+  const ticket = await dbpostgres.sqltmt(
+    "select", "tickets",
+    "access_status, access_entry, status, ledger, customer_email, customer_id, customer_name, customer_phone",
+    "ticket_id = '" + ticket_id + "' and status = false"
+  );
+  
+  if (ticket.length > 0) {
+    if (ticket[0].access_status && ticket[0].access_entry) {
+      res.send({ 
+        message: "Ticket ya Utilizado no puede volver Ingresar", 
+        status: 400 
+      });
+    } else if (ticket[0].access_status && !ticket[0].access_entry) {
+      // Re-entry allowed
+      await dbpostgres.sqltmt(
+        "update", "tickets",
+        " access_entry = true"
+      );
+      res.send({ message: "Ticket ReIngreso", status: 200 });
+    } else {
+      // First entry
+      await db.collection('events').doc(arr_ids[0])
+        .collection('tickets').doc(arr_ids[1])
+        .update({
+          "access_status": true,
+          "access_entry": true,
+          "date.updated": Timestamp.now(),
+          "ledger": responses
+        });
+      res.send({ message: "Ticket Ingresando", status: 200 });
+    }
+  }
+});
+```
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:309-366`
+
+### 6. Exited
+
+Ticket holder left venue:
+
+```javascript
+exports.tickets_access_control_out = functions.https.onRequest(async (req, res) => {
+  let ticket_id = req.body.data.ticket_id;
+  
+  const ticket = await dbpostgres.sqltmt(
+    "select", "tickets",
+    "access_status, access_entry, status, ledger",
+    "ticket_id = '" + ticket_id + "' and status = false"
+  );
+  
+  if (ticket[0].access_status && ticket[0].access_entry) {
+    // Update ledger with exit
+    responses.push({
+      date: Timestamp.now(),
+      action: 'came-out',
+      metadata: "{}"
+    });
+    
+    await db.collection('events').doc(arr_ids[0])
+      .collection('tickets').doc(arr_ids[1])
+      .update({
+        "access_entry": false,
+        "date.updated": Timestamp.now(),
+        "ledger": responses
+      });
+    
+    res.send({ message: "Ticket Salida", status: 200 });
+  }
+});
+```
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:368-419`
+
+## Ticket Transfer
+
+Tickets can be transferred between users:
+
+### Online Transfer
+
+<Steps>
+  <Step title="Validate Recipient">
+    Verify recipient email is registered and validated:
+    
+    ```javascript
+    await db.collection("u_users")
+      .where("email", "==", email)
+      .get()
+      .then(async (snapshot) => {
+        if (snapshot._size > 0) {
+          let data = doc.data();
+          if (data.account_validated) {
+            // Proceed with transfer
+          }
+        }
+      });
+    ```
+  </Step>
+  
+  <Step title="Update Ledger">
+    Add transfer action to ticket history:
+    
+    ```javascript
+    let resp = {
+      date: Timestamp.now(),
+      action: 'transferred',
+      metadata: '{
+        "from_email": "' + email_from + '",
+        "receive": "' + email + '"  
+      }'
+    };
+    responses.push(resp);
+    ```
+  </Step>
+  
+  <Step title="Update Ownership">
+    Change customer information on ticket:
+    
+    ```javascript
+    batch.update(
+      db.collection('events').doc(arr_ids[0])
+        .collection('tickets').doc(arr_ids[1]),
+      {
+        "customer_email": data.email,
+        "customer_id": data.id,
+        "customer_name": data.name,
+        "customer_phone": data.phone,
+        "ledger": responses,
+        "transferred": "online"
+      }
+    );
+    ```
+  </Step>
+  
+  <Step title="Update User Collections">
+    Copy ticket to new owner's collection:
+    
+    ```javascript
+    await admin.firestore()
+      .collection("u_users").doc(new_owner_uid)
+      .collection("tickets").doc(ticket_id)
+      .set(data_ticket);
+    ```
+  </Step>
+</Steps>
+
+**Source Reference:** `/functions/app_users/app_user.js:273-395`
+
+### Offline Transfer
+
+For tickets sold through offline offices:
+
+```javascript
+exports.app_transfer_tickets_offline = functions.https.onRequest(async (req, res) => {
+  // Verify ticket hasn't been synchronized yet
+  if (ledger.transferred != null) {
+    res.send({ 
+      message: "Ticket ya sincronizado", 
+      status: 400 
+    });
+  } else {
+    // Process transfer with "offline" flag
+    batch.update(
+      db.collection('events').doc(arr_ids[0])
+        .collection('tickets').doc(arr_ids[1]),
+      {
+        "transferred": "offline"
+      }
+    );
+  }
+});
+```
+
+**Source Reference:** `/functions/app_users/app_user.js:397-527`
+
+## Ticket Queries
+
+The platform provides various endpoints for querying tickets:
+
+### List Event Tickets
+
+```javascript
+exports.tickets_list_event = functions.https.onRequest(async (req, res) => {
+  const listadoTicketss = await dbpostgres.sqltmt(
+    "select", "tickets", "*",
+    "event_id = '" + req.body.data.event_id + "'"
+  );
+  
+  if (listadoTicketss.length > 0) {
+    res.send({ 
+      message: "Evento Encontrado", 
+      status: 200, 
+      data: { valido: true, response: listadoTicketss } 
+    });
+  }
+});
+```
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:115-129`
+
+### List Sales-Ready Tickets
+
+Includes availability status considering blocks:
+
+```javascript
+exports.tickets_list_event_sales = functions.https.onRequest(async (req, res) => {
+  let campos = `id, color, event_description, event_id, seat_id, 
+    CASE 
+      WHEN status_d THEN false 
+      WHEN status THEN true 
+      ELSE false
+    END status, 
+    t.status_offline, status status_real, t.ticket_id, zone, event_name, seat_row, 
+    ledger, t.date_created, date_updated, date_end, date_start`;
+  
+  let tablas = "tickets t LEFT JOIN tickets_blocked tb ON t.id = tb.ticket_id";
+  
+  const listadoTicketss = await dbpostgres.sqltmt(
+    "select", tablas, campos,
+    "event_id = '" + req.body.data.event_id + "'"
+  );
+});
+```
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:259-275`
+
+### Individual Ticket
+
+```javascript
+exports.tickets_individual = functions.https.onRequest(async (req, res) => {
+  const listadoTicketss = await dbpostgres.sqltmt(
+    "select", "tickets", "*",
+    "ticket_id = '" + req.body.data.ticket_id + "'"
+  );
+});
+```
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:131-145`
+
+## User Ticket Management
+
+End users can view their tickets through mobile app endpoints:
+
+### List User Tickets
+
+```javascript
+exports.app_list_tickets = functions.https.onRequest(async (req, res) => {
+  let userd_id = req.body.data.userd_id;
+  
+  await db.collection("u_users").doc(userd_id).collection("tickets")
+    .get()
+    .then(async (snapshot) => {
+      if (snapshot._size > 0) {
+        let responses = [];
+        snapshot.forEach((doc) => {
+          let data = doc.data();
+          responses.push({
+            color: doc.color,
+            customer_email: doc.customer_email,
+            event_id: data.event_id,
+            event_name: data.event_name,
+            seat_id: data.seat_id,
+            status: data.status,
+            ticket_id: data.ticket_id,
+            zone: data.zone,
+            transferred: data.transferred
+          });
+        });
+        res.send({ 
+          message: "Tickets encontrados", 
+          status: 200, 
+          data: { valido: true, tickets: responses } 
+        });
+      }
+    });
+});
+```
+
+**Source Reference:** `/functions/app_users/app_user.js:179-224`
+
+### List Tickets by Event
+
+```javascript
+exports.app_list_tickets_events = functions.https.onRequest(async (req, res) => {
+  let userd_id = req.body.data.userd_id;
+  let event_id = req.body.data.event_id;
+  
+  await db.collection("u_users").doc(userd_id).collection("tickets")
+    .where("event_id", "==", event_id)
+    .get()
+    .then(async (snapshot) => {
+      // Return filtered tickets
+    });
+});
+```
+
+**Source Reference:** `/functions/app_users/app_user.js:226-271`
+
+## Offline Access Control
+
+For venues with intermittent connectivity:
+
+```javascript
+exports.tickets_access_control_cold = functions.https.onRequest(async (req, res) => {
+  let tickets_cold = req.body.data.tickets_cold;
+  
+  tickets_cold.forEach(async (cold, index) => {
+    // Determine action (in/out)
+    if (value.tipo == "in") {
+      var action = "accessed";
+      access_entry = true;
+    } else {
+      var action = "came-out";
+      access_entry = false;
+    }
+    
+    // Update ledger with offline actions
+    responses.push({
+      date: Timestamp.now(),
+      action: action,
+      metadata: "{}"
+    });
+  });
+  
+  // Batch update when synchronized
+  await batch.commit();
+});
+```
+
+**Source Reference:** `/functions/events/tickets/tickets_generate.js:421-496`
+
+## Ledger System
+
+Every ticket maintains a complete audit trail:
+
+<CodeGroup>
+```json Ledger Actions
+[
+  {
+    "date": "2024-03-13T10:00:00Z",
+    "action": "generated",
+    "metadata": {}
+  },
+  {
+    "date": "2024-03-13T10:30:00Z",
+    "action": "sold",
+    "metadata": {}
+  },
+  {
+    "date": "2024-03-14T19:00:00Z",
+    "action": "accessed",
+    "metadata": {}
+  },
+  {
+    "date": "2024-03-14T22:00:00Z",
+    "action": "came-out",
+    "metadata": {}
+  },
+  {
+    "date": "2024-03-14T19:00:00Z",
+    "action": "accessed",
+    "metadata": {}
+  },
+  {
+    "date": "2024-03-15T01:00:00Z",
+    "action": "came-out",
+    "metadata": {}
+  }
+]
+```
+</CodeGroup>
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Batch Generation" icon="layer-group">
+    Generate tickets in batch operations for better performance. The system supports thousands of tickets per batch.
+  </Card>
+  
+  <Card title="Reservation Timeouts" icon="hourglass">
+    Implement appropriate timeout periods for ticket reservations (typically 5-15 minutes).
+  </Card>
+  
+  <Card title="Dual Storage" icon="database">
+    Leverage both Firestore (real-time) and PostgreSQL (analytics) storage for optimal performance.
+  </Card>
+  
+  <Card title="Access Control" icon="shield">
+    Use the ledger system to track all ticket activities for security and auditing.
+  </Card>
+</CardGroup>
+
+## Related Concepts
+
+- [Events](/concepts/events) - Parent event configuration
+- [Orders](/concepts/orders) - Ticket purchase process
+- [Transactions](/concepts/transactions) - Payment processing
+
+<Warning>
+Ticket IDs are immutable once created. The format `EVENT_ID-TICKET_ID` is used throughout the system for lookups.
+</Warning>

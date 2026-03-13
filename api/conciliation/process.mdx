@@ -1,0 +1,745 @@
+---
+title: "Conciliation Process"
+description: "Automated financial reconciliation between internal transactions and bank records"
+---
+
+## Overview
+
+The Conciliation Process API automates the matching and reconciliation of internal company transactions (orders, payouts) with external bank statement records. This ensures financial accuracy, identifies discrepancies, and manages the distribution of funds between TMT and clients.
+
+## Financial Data Flow
+
+```mermaid
+graph TB
+    A[Company Transactions] --> C[Conciliation Engine]
+    B[Bank Records] --> C
+    C --> D{Match Found?}
+    D -->|Yes| E[Conciliated]
+    D -->|No| F[Pending Reconciliation]
+    E --> G[Payout Distribution]
+    G --> H[TMT Fixed Costs]
+    G --> I[TMT Variable Costs]
+    G --> J[Client Share]
+```
+
+### Reconciliation Logic
+
+1. **Data Loading**: Import transactions from platform and bank statements
+2. **Matching**: Compare reference numbers and amounts between sources
+3. **Classification**: Identify matched, unmatched, and partial matches
+4. **Distribution**: Calculate payout splits based on cost structure
+5. **Recording**: Store results in PostgreSQL and Firestore
+
+---
+
+## Core Concepts
+
+### Transaction Types
+
+- **NC (Nota de Crédito)**: Credit note - represents incoming funds
+- **ND (Nota de Débito)**: Debit note - represents outgoing funds or adjustments
+
+### Data Sources
+
+1. **conc_conciliado_c**: Company/platform transactions (TMT records)
+2. **conc_conciliado_b**: Bank transactions (bank statement records)
+3. **conc_conciliacion**: Successfully matched transactions
+4. **conc_noconciliado_c**: Unmatched company transactions
+5. **conc_noconciliado_b**: Unmatched bank transactions
+
+### Cost Distribution
+
+When transactions are reconciled, funds are distributed according to the event's financial setup:
+
+1. **Fixed Costs**: Platform/venue fixed expenses (goes to TMT)
+2. **Variable Costs**: Split between TMT and Client based on percentage
+   - TMT variable percentage
+   - Client variable percentage
+
+---
+
+## Endpoints
+
+### Process Conciliation
+
+<CodeGroup>
+```javascript conciliation_process
+POST /conciliation_process
+```
+</CodeGroup>
+
+Executes the main reconciliation process, matching company transactions with bank records and creating payout distributions.
+
+<ParamField body="from" type="string">
+  Start date for filtering transactions (optional)
+</ParamField>
+
+<ParamField body="to" type="string">
+  End date for filtering transactions (optional)
+</ParamField>
+
+<ResponseField name="message" type="string">
+  Process completion message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="message" type="string">
+    Detailed processing result
+  </ResponseField>
+</ResponseField>
+
+#### Process Flow
+
+<Steps>
+  <Step title="Load unprocessed transactions">
+    Retrieves company and bank transactions where `procesado = false`
+  </Step>
+  
+  <Step title="Match transactions">
+    Compares the last 8 digits of document numbers and amounts
+    
+    **Matching Criteria:**
+    - Document numbers match (last 8 characters)
+    - Document type matches (NC or ND)
+    - Amounts match (for NC: exact match; for ND: amount equality)
+  </Step>
+  
+  <Step title="Calculate payout distribution">
+    For matched transactions with order data:
+    
+    1. Retrieve event financial configuration
+    2. Calculate fixed cost allocation
+    3. Calculate variable cost splits (TMT vs Client)
+    4. Create payout records for each entity
+  </Step>
+  
+  <Step title="Store results">
+    - Matched transactions → `conc_conciliacion`
+    - Unmatched company transactions → `conc_noconciliado_c`
+    - Unmatched bank transactions → `conc_noconciliado_b`
+    - Mark processed transactions
+  </Step>
+  
+  <Step title="Update Firestore">
+    - Update `events/{id}/setup/financial` with collected amounts
+    - Create `orders_payout` documents
+    - Update `orders/{id}` with distribution array
+  </Step>
+</Steps>
+
+---
+
+### Load Transaction Data (TMT)
+
+<CodeGroup>
+```javascript conciliation_transaction_load_tmt
+POST /conciliation_transaction_load_tmt
+```
+</CodeGroup>
+
+Loads platform transactions into the conciliation staging table from order transactions.
+
+<ParamField body="from" type="string">
+  Start date filter (optional)
+</ParamField>
+
+<ParamField body="to" type="string">
+  End date filter (optional)
+</ParamField>
+
+<ResponseField name="message" type="string">
+  "Carga data Conciliacion TMT Procesada"
+</ResponseField>
+
+**Source Query:**
+```sql
+SELECT * FROM orders_transactions 
+WHERE payment_data->>'reference_number' IS NOT NULL
+```
+
+**Loads Into:** `conc_conciliado_c` table
+
+---
+
+### Load Single Transaction for Conciliation
+
+<CodeGroup>
+```javascript for_conciliation
+POST /for_conciliation
+```
+</CodeGroup>
+
+Registers a specific order payout and transaction for conciliation processing.
+
+<ParamField body="order_payout" type="object" required>
+  Order payout information
+  
+  <Expandable title="order_payout structure">
+    <ParamField body="event_id" type="string" required>
+      Associated event ID
+    </ParamField>
+    <ParamField body="event_name" type="string" required>
+      Event name
+    </ParamField>
+    <ParamField body="order_id" type="string" required>
+      Order document ID
+    </ParamField>
+    <ParamField body="payment_id" type="string" required>
+      Payment method ID
+    </ParamField>
+    <ParamField body="amount_exchange" type="number" required>
+      Amount in primary currency
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="transaction" type="object" required>
+  Transaction details
+  
+  <Expandable title="transaction structure">
+    <ParamField body="custody_account" type="object" required>
+      <ParamField body="account_number" type="string" required>
+        Bank account number
+      </ParamField>
+    </ParamField>
+    <ParamField body="payment_data" type="object" required>
+      <ParamField body="reference_number" type="string" required>
+        Payment reference/confirmation number
+      </ParamField>
+    </ParamField>
+    <ParamField body="date" type="object" required>
+      <ParamField body="created" type="timestamp" required>
+        Transaction creation timestamp
+      </ParamField>
+    </ParamField>
+    <ParamField body="amount_exchange" type="number" required>
+      Transaction amount
+    </ParamField>
+    <ParamField body="amount_exchange_rate" type="number" required>
+      Exchange rate used
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+**Process:**
+1. Inserts transaction into `conc_conciliado_c`
+2. Stores complete order_payout and transaction objects as JSON
+3. Ready for matching with bank records
+
+---
+
+### Load Bank Data
+
+<CodeGroup>
+```javascript conciliation_data_banco
+POST /conciliation_data_banco
+```
+</CodeGroup>
+
+Queries existing bank transaction records for a specific account and date range.
+
+<ParamField body="num_cta" type="string" required>
+  Bank account number
+</ParamField>
+
+<ParamField body="from" type="string">
+  Start date (optional)
+</ParamField>
+
+<ParamField body="to" type="string">
+  End date (optional)
+</ParamField>
+
+<ResponseField name="valido" type="boolean">
+  True if records found, false otherwise
+</ResponseField>
+
+<ResponseField name="response" type="array">
+  Array of bank transaction records
+</ResponseField>
+
+---
+
+### Load Company Data
+
+<CodeGroup>
+```javascript conciliation_data_cia
+POST /conciliation_data_cia
+```
+</CodeGroup>
+
+Retrieves company transaction records for reconciliation review.
+
+<ParamField body="num_cta" type="string" required>
+  Account number to filter
+</ParamField>
+
+<ParamField body="from" type="string">
+  Start date
+</ParamField>
+
+<ParamField body="to" type="string">
+  End date
+</ParamField>
+
+<ResponseField name="valido" type="boolean">
+  Indicates if data was found
+</ResponseField>
+
+<ResponseField name="response" type="array">
+  Array of company transaction records from `conc_conciliado_c`
+</ResponseField>
+
+---
+
+### Load Manual Company Entry
+
+<CodeGroup>
+```javascript conciliation_load_cia_manual
+POST /conciliation_load_cia_manual
+```
+</CodeGroup>
+
+Manually adds a company transaction to the unmatched records.
+
+<ParamField body="no_cta" type="string" required>
+  Account number
+</ParamField>
+
+<ParamField body="tipo_doc" type="string" required>
+  Document type ("NC" or "ND")
+</ParamField>
+
+<ParamField body="no_docu" type="string" required>
+  Document/reference number
+</ParamField>
+
+<ParamField body="fecha" type="string" required>
+  Transaction date
+</ParamField>
+
+<ParamField body="monto" type="number" required>
+  Amount
+</ParamField>
+
+<ParamField body="event_id" type="string" required>
+  Related event ID
+</ParamField>
+
+<ParamField body="event_name" type="string" required>
+  Event name
+</ParamField>
+
+**Inserts Into:** `conc_noconciliado_c` table with procedencia = 'M' (Manual)
+
+---
+
+### Load Manual Bank Entry
+
+<CodeGroup>
+```javascript conciliation_load_bank_manual
+POST /conciliation_load_bank_manual
+```
+</CodeGroup>
+
+Manually registers a bank transaction as unmatched.
+
+<ParamField body="no_cta" type="string" required>
+  Account number
+</ParamField>
+
+<ParamField body="tipo_doc" type="string" required>
+  Document type
+</ParamField>
+
+<ParamField body="no_docu" type="string" required>
+  Reference number
+</ParamField>
+
+<ParamField body="fecha" type="string" required>
+  Transaction date
+</ParamField>
+
+<ParamField body="monto" type="number" required>
+  Amount
+</ParamField>
+
+**Inserts Into:** `conc_noconciliado_b` with procedencia = 'M'
+
+---
+
+### Process Manual Adjustments
+
+<CodeGroup>
+```javascript conciliation_ajustes
+POST /conciliation_ajustes
+```
+</CodeGroup>
+
+Manually matches previously unmatched transactions through user-selected adjustments.
+
+<ParamField body="datos_ajustes" type="object" required>
+  Adjustment data containing selected matches
+  
+  <Expandable title="datos_ajustes structure">
+    <ParamField body="selected_document" type="object" required>
+      The primary transaction being matched
+    </ParamField>
+    <ParamField body="selected_rows" type="array" required>
+      Array of transactions to match with the selected document
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+**Process:**
+1. Creates new entries in `conc_conciliacion` table
+2. Removes matched transactions from `conc_noconciliado_c` and `conc_noconciliado_b`
+
+---
+
+## Payout Distribution Logic
+
+When a transaction is successfully reconciled, the system calculates how funds should be distributed:
+
+### Step 1: Retrieve Event Financial Setup
+
+```javascript
+const financialDoc = await db
+  .collection("events")
+  .doc(event_id)
+  .collection("setup")
+  .doc("financial")
+  .get();
+
+const financialData = financialDoc.data();
+// Contains: fixed_cost_balance, fixed_cost_collected, costs_variables
+```
+
+### Step 2: Calculate Fixed Cost Allocation
+
+```javascript
+const fixed_cost_dif = fixed_cost_balance - fixed_cost_collected;
+
+if (fixed_cost_dif >= transaction_amount) {
+  // 100% goes to TMT fixed costs
+  per_fijo = 100;
+} else if (fixed_cost_dif > 0) {
+  // Partial allocation to fixed costs
+  per_fijo = (fixed_cost_dif * 100) / transaction_amount;
+  per_var = 100 - per_fijo;
+}
+```
+
+### Step 3: Calculate Variable Cost Split
+
+```javascript
+const costs_variables = financialData.costs_variables;
+let tmt_percentage = 0;
+let client_percentage = 0;
+
+costs_variables.forEach(cost => {
+  if (cost.entity === 'TMT') tmt_percentage += cost.value;
+  if (cost.entity === 'Cliente') client_percentage += cost.value;
+});
+
+// Variable portion amounts
+const variable_amount = (transaction_amount * per_var) / 100;
+const tmt_variable = (variable_amount * tmt_percentage) / 100;
+const client_variable = (variable_amount * client_percentage) / 100;
+```
+
+### Step 4: Create Payout Records
+
+```javascript
+// TMT Fixed Cost Payout
+if (per_fijo > 0) {
+  await db.collection("orders_payout").add({
+    amount: fixed_cost_amount,
+    description: "Pago Costo Fijo",
+    entity: "TMT",
+    payout_type: "Manual",
+    // ... other fields
+  });
+}
+
+// TMT Variable Cost Payout
+if (per_var > 0) {
+  await db.collection("orders_payout").add({
+    amount: tmt_variable,
+    description: "Pago Costo Variable",
+    entity: "TMT",
+    // ...
+  });
+}
+
+// Client Variable Cost Payout
+if (per_var > 0) {
+  await db.collection("orders_payout").add({
+    amount: client_variable,
+    description: "Pago Costo Variable",
+    entity: "Cliente",
+    // ...
+  });
+}
+```
+
+### Step 5: Update Order Distribution
+
+```javascript
+await db.collection("orders").doc(order_id).update({
+  distribution: [
+    { amount: fixed_cost_amount, entity: "TMT", description: "Pago Costo Fijo", payout_id: "..." },
+    { amount: tmt_variable, entity: "TMT", description: "Pago Costo Variable", payout_id: "..." },
+    { amount: client_variable, entity: "Cliente", description: "Pago Costo Variable", payout_id: "..." }
+  ]
+});
+```
+
+---
+
+## Examples
+
+### Complete Conciliation Process
+
+<CodeGroup>
+```javascript Request
+POST /conciliation_process
+
+{
+  "data": {
+    "from": "2024-01-01",
+    "to": "2024-01-31"
+  }
+}
+```
+
+```json Response
+{
+  "message": "Conciliacion Procesada",
+  "status": 200,
+  "data": {
+    "message": "Conciliacion Procesada"
+  }
+}
+```
+</CodeGroup>
+
+### Register Transaction for Conciliation
+
+<CodeGroup>
+```javascript Request
+POST /for_conciliation
+
+{
+  "data": {
+    "order_payout": {
+      "event_id": "evt_12345",
+      "event_name": "Rock Concert 2024",
+      "order_id": "ord_67890",
+      "payment_id": "pay_zelle",
+      "amount_exchange": 250.00
+    },
+    "transaction": {
+      "custody_account": {
+        "account_number": "01020123456789"
+      },
+      "payment_data": {
+        "reference_number": "REF987654321"
+      },
+      "date": {
+        "created": "2024-01-15T14:30:00Z"
+      },
+      "amount_exchange": 250.00,
+      "amount_exchange_rate": 42.50
+    }
+  }
+}
+```
+
+```json Response
+{
+  "message": "Carga data Conciliacion TMT Procesada",
+  "status": 200,
+  "data": {
+    "message": "Carga data Conciliacion TMT Procesada"
+  }
+}
+```
+</CodeGroup>
+
+### Manual Adjustment
+
+<CodeGroup>
+```javascript Request
+POST /conciliation_ajustes
+
+{
+  "data": {
+    "datos_ajustes": {
+      "selected_document": {
+        "no_cia": "1",
+        "no_cta": "01020123456789",
+        "procedencia": "W",
+        "tipo_doc": "NC",
+        "no_docu": "REF123456789",
+        "no_fisico": "REF123456789",
+        "serie_fisico": "REF123456789",
+        "monto": 150.00
+      },
+      "selected_rows": [
+        {
+          "no_docu": "BNK123456789",
+          "tipo_doc": "NC",
+          "monto": 150.00,
+          "no_fisico": "BNK123456789",
+          "serie_fisico": "BNK123456789",
+          "procedencia": "B"
+        }
+      ]
+    }
+  }
+}
+```
+
+```json Response
+{
+  "message": "Ajustes Procesados",
+  "status": 200,
+  "data": {
+    "message": "Ajustes Procesados"
+  }
+}
+```
+</CodeGroup>
+
+---
+
+## Database Schema
+
+### PostgreSQL Tables
+
+#### conc_conciliado_c (Company Transactions)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| id | serial | Primary key |
+| no_cia | varchar | Company code |
+| no_cta | varchar | Account number |
+| procedencia | varchar | Source (W=Web, M=Manual) |
+| tipo_doc | varchar | Document type (NC/ND) |
+| no_docu | varchar | Document number |
+| fecha | timestamp | Transaction date |
+| monto | decimal | Amount |
+| no_fisico | varchar | Physical reference |
+| serie_fisico | varchar | Physical series |
+| tipo_cambio | decimal | Exchange rate |
+| event_id | varchar | Event ID |
+| event_name | varchar | Event name |
+| order_payout | jsonb | Order payout object |
+| transaction | jsonb | Transaction object |
+| procesado | boolean | Processing status |
+
+#### conc_conciliado_b (Bank Transactions)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| id | serial | Primary key |
+| no_cia | varchar | Company code |
+| no_cta | varchar | Account number |
+| procedencia | varchar | Source |
+| tipo_doc | varchar | Document type |
+| no_docu | varchar | Reference number |
+| fecha | timestamp | Transaction date |
+| monto | decimal | Amount |
+| no_fisico | varchar | Physical reference |
+| serie_fisico | varchar | Series |
+| procesado | boolean | Processing status |
+
+#### conc_conciliacion (Matched Transactions)
+
+Combines fields from both company and bank sources to record successful matches.
+
+### Firestore Collections
+
+#### orders_payout
+
+```javascript
+{
+  amount: 250.00,
+  custody_account: { id: "...", name: "..." },
+  date: { created: Timestamp, payout: "" },
+  description: "Pago Costo Fijo",
+  entity: "TMT",
+  event_id: "evt_123",
+  event_name: "Concert 2024",
+  order_id: "ord_456",
+  payment_id: "pay_zelle",
+  payment_name: "Zelle",
+  payout_status: false,
+  payout_type: "Manual",
+  client_id: "client_789",
+  client_name: "ABC Productions",
+  amount_exchange: 250.00,
+  amount_currency: "USD",
+  amount_exchange_rate: 42.50,
+  payment_data: { reference_number: "..." }
+}
+```
+
+---
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Process Regularly" icon="clock">
+    Run conciliation daily or after major sales periods to keep records current
+  </Card>
+  
+  <Card title="Review Unmatched" icon="magnifying-glass">
+    Regularly check `conc_noconciliado_c` and `conc_noconciliado_b` for patterns
+  </Card>
+  
+  <Card title="Manual Adjustments" icon="hand">
+    Use manual entries sparingly and document reasons for audit trails
+  </Card>
+  
+  <Card title="Monitor Distribution" icon="chart-pie">
+    Verify payout distributions match event financial setups
+  </Card>
+</CardGroup>
+
+---
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Transactions not matching">
+    **Common causes:**
+    - Reference number format differences (check last 8 digits logic)
+    - Amount discrepancies due to rounding
+    - Timestamp mismatches
+    
+    **Solution:** Use manual adjustment endpoint to force match after verification
+  </Accordion>
+  
+  <Accordion title="Payout distribution errors">
+    **Check:**
+    - Event financial setup exists at `/events/{id}/setup/financial`
+    - `costs_variables` array is properly configured
+    - `fixed_cost_balance` and `fixed_cost_collected` are accurate
+    
+    **Solution:** Update event financial configuration before reprocessing
+  </Accordion>
+  
+  <Accordion title="Duplicate payout records">
+    **Cause:** Transaction processed multiple times
+    
+    **Prevention:** Ensure `procesado = false` filter is applied
+    
+    **Solution:** Mark duplicates as processed manually
+  </Accordion>
+</AccordionGroup>

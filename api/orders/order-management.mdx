@@ -1,0 +1,602 @@
+---
+title: 'Order Management'
+description: 'Complete API reference for creating and processing orders in the TMT Platform'
+---
+
+## Overview
+
+The Order Management API handles the complete lifecycle of ticket orders, from creation through processing, distribution, and billing. Orders contain transactions, tickets, and customer information.
+
+## Order Lifecycle
+
+Orders in the TMT Platform follow this lifecycle:
+
+1. **Created** - Order is submitted via `order_created` endpoint
+2. **Processing** - Automatically triggered by Firestore, processes transactions and tickets
+3. **Distribution** - Financial split is calculated and payout records are created
+4. **Completed** - Tickets are assigned to customers and transactions are recorded
+
+---
+
+## Create Order
+
+<Note>
+  This endpoint creates a new order with transactions and tickets. The order is automatically processed after creation.
+</Note>
+
+### Endpoint
+
+```
+POST /order_created
+```
+
+### Request Body
+
+<ParamField body="data" type="object" required>
+  The order data object
+  
+  <ParamField body="amount" type="number" required>
+    Total order amount in USD
+  </ParamField>
+  
+  <ParamField body="event_id" type="string" required>
+    ID of the event
+  </ParamField>
+  
+  <ParamField body="event_name" type="string" required>
+    Name of the event
+  </ParamField>
+  
+  <ParamField body="office_id" type="string" required>
+    ID of the box office
+  </ParamField>
+  
+  <ParamField body="office_name" type="string" required>
+    Name of the box office
+  </ParamField>
+  
+  <ParamField body="box_office_id" type="string" required>
+    ID of the specific box office location
+  </ParamField>
+  
+  <ParamField body="box_office_name" type="string" required>
+    Name of the box office location
+  </ParamField>
+  
+  <ParamField body="status" type="boolean" required>
+    Order status (true = active)
+  </ParamField>
+  
+  <ParamField body="client_id" type="string" required>
+    ID of the client/organizer
+  </ParamField>
+  
+  <ParamField body="client_name" type="string" required>
+    Name of the client/organizer
+  </ParamField>
+  
+  <ParamField body="exchange_rate" type="number" required>
+    Currency exchange rate for the transaction
+  </ParamField>
+  
+  <ParamField body="tickets" type="array" required>
+    Array of ticket objects
+    
+    <ParamField body="id" type="string">
+      Ticket identifier
+    </ParamField>
+    
+    <ParamField body="ticket_id" type="string">
+      Full ticket ID (format: event_id-ticket_id)
+    </ParamField>
+    
+    <ParamField body="amount" type="number">
+      Ticket price
+    </ParamField>
+    
+    <ParamField body="metadata" type="object">
+      Customer information for the ticket
+      
+      <ParamField body="customer_email" type="string">
+        Customer email address
+      </ParamField>
+      
+      <ParamField body="customer_id" type="string">
+        Customer identification number
+      </ParamField>
+      
+      <ParamField body="customer_name" type="string">
+        Customer full name
+      </ParamField>
+      
+      <ParamField body="customer_phone" type="string">
+        Customer phone number
+      </ParamField>
+      
+      <ParamField body="customer_address" type="string">
+        Customer address (optional)
+      </ParamField>
+      
+      <ParamField body="customer_country" type="object">
+        Customer country information
+        
+        <ParamField body="code" type="string">
+          Country code (e.g., "ve")
+        </ParamField>
+        
+        <ParamField body="name" type="string">
+          Country name
+        </ParamField>
+        
+        <ParamField body="key" type="number">
+          Country key identifier
+        </ParamField>
+      </ParamField>
+      
+      <ParamField body="customer_id_type" type="string">
+        ID type (e.g., "V", "E", "J")
+      </ParamField>
+    </ParamField>
+  </ParamField>
+  
+  <ParamField body="transactions" type="array" required>
+    Array of payment transaction objects
+    
+    <ParamField body="amount" type="number">
+      Transaction amount
+    </ParamField>
+    
+    <ParamField body="custody_account" type="object">
+      Custody account receiving the payment
+      
+      <ParamField body="id" type="string">
+        Account ID
+      </ParamField>
+      
+      <ParamField body="name" type="string">
+        Account name
+      </ParamField>
+      
+      <ParamField body="account_number" type="string">
+        Account number
+      </ParamField>
+    </ParamField>
+    
+    <ParamField body="payment_id" type="string">
+      Payment method ID
+    </ParamField>
+    
+    <ParamField body="payment_name" type="string">
+      Payment method name
+    </ParamField>
+    
+    <ParamField body="payment_data" type="object">
+      Payment-specific data (varies by payment method)
+    </ParamField>
+    
+    <ParamField body="status" type="boolean">
+      Transaction status
+    </ParamField>
+    
+    <ParamField body="amount_currency" type="string">
+      Currency code ("USD", "VEF")
+    </ParamField>
+    
+    <ParamField body="amount_exchange" type="number">
+      Amount in local currency
+    </ParamField>
+    
+    <ParamField body="amount_exchange_rate" type="number">
+      Exchange rate applied
+    </ParamField>
+    
+    <ParamField body="point_sale_tmt" type="boolean">
+      Whether transaction uses TMT point of sale
+    </ParamField>
+  </ParamField>
+  
+  <ParamField body="purchaser_info" type="object">
+    Information about the purchaser (optional)
+  </ParamField>
+  
+  <ParamField body="recipient_info" type="object">
+    Information about the recipient if different from purchaser (optional)
+  </ParamField>
+  
+  <ParamField body="is_courtesy" type="boolean">
+    Whether this is a courtesy order (default: false)
+  </ParamField>
+  
+  <ParamField body="is_corporate" type="boolean">
+    Whether this is a corporate order (default: false)
+  </ParamField>
+  
+  <ParamField body="is_gift" type="boolean">
+    Whether this is a gift order (default: false)
+  </ParamField>
+</ParamField>
+
+### Response
+
+<ResponseField name="message" type="string">
+  Response message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  Response data object
+  
+  <ResponseField name="valido" type="boolean">
+    Whether the operation was valid
+  </ResponseField>
+  
+  <ResponseField name="order" type="string">
+    The created order ID
+  </ResponseField>
+</ResponseField>
+
+### Code Example
+
+```javascript
+const createOrder = async () => {
+  const orderData = {
+    data: {
+      amount: 150.00,
+      event_id: "evt_123456",
+      event_name: "Summer Music Festival",
+      office_id: "office_789",
+      office_name: "Main Box Office",
+      box_office_id: "box_001",
+      box_office_name: "Downtown Location",
+      status: true,
+      client_id: "client_abc",
+      client_name: "Event Organizers Inc",
+      exchange_rate: 36.5,
+      tickets: [
+        {
+          id: "ticket_001",
+          ticket_id: "evt_123456-tkt_001",
+          amount: 75.00,
+          metadata: {
+            customer_email: "john@example.com",
+            customer_id: "12345678",
+            customer_name: "John Doe",
+            customer_phone: "+58 412 1234567",
+            customer_address: "Caracas",
+            customer_country: {
+              code: "ve",
+              name: "Venezuela",
+              key: 0
+            },
+            customer_id_type: "V"
+          }
+        },
+        {
+          id: "ticket_002",
+          ticket_id: "evt_123456-tkt_002",
+          amount: 75.00,
+          metadata: {
+            customer_email: "jane@example.com",
+            customer_id: "87654321",
+            customer_name: "Jane Smith",
+            customer_phone: "+58 414 7654321",
+            customer_id_type: "V"
+          }
+        }
+      ],
+      transactions: [
+        {
+          amount: 150.00,
+          custody_account: {
+            id: "custody_123",
+            name: "Main Account",
+            account_number: "ACC-001"
+          },
+          payment_id: "pm_card",
+          payment_name: "Credit Card",
+          payment_data: {
+            email: "john@example.com",
+            name: "John Doe",
+            phone: "+58 412 1234567"
+          },
+          status: true,
+          amount_currency: "USD",
+          amount_exchange: 5475.00,
+          amount_exchange_rate: 36.5,
+          point_sale_tmt: false
+        }
+      ],
+      is_courtesy: false,
+      is_corporate: false,
+      is_gift: false
+    }
+  };
+
+  const response = await fetch('https://your-function-url/order_created', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(orderData)
+  });
+
+  const result = await response.json();
+  console.log('Order created:', result.data.order);
+  return result;
+};
+```
+
+---
+
+## Order Processing
+
+<Info>
+  Order processing is automatically triggered when an order document is created in Firestore. This is handled by the `order_process` function.
+</Info>
+
+### Automatic Processing Steps
+
+When an order is created, the system automatically:
+
+1. **Validates Transactions** - Checks that transaction amounts match the order total
+2. **Creates Transaction Records** - Generates individual transaction records in `orders_transactions` collection
+3. **Updates Tickets** - Assigns customer information to tickets and marks them as sold
+4. **Creates User Records** - Creates or updates user accounts for customers
+5. **Calculates Distribution** - Splits revenue between TMT and client based on cost structure
+6. **Generates Payouts** - Creates payout records for fixed and variable costs
+
+### Distribution Calculation
+
+The system calculates revenue distribution based on the event's financial setup:
+
+#### Fixed Costs
+- Applied first until the fixed cost balance is collected
+- Goes entirely to TMT
+- Tracked in `fixed_cost_collected` field
+
+#### Variable Costs
+- Applied to remaining amount after fixed costs
+- Split between TMT and client based on configured percentages
+- Each cost center receives its percentage of the variable portion
+
+### Payout Records
+
+For each transaction (excluding TMT point of sale), the system creates payout records:
+
+<ResponseField name="amount" type="number">
+  Payout amount
+</ResponseField>
+
+<ResponseField name="custody_account" type="object">
+  Account receiving the funds
+</ResponseField>
+
+<ResponseField name="description" type="string">
+  Payout description ("Pago Costo Fijo" or "Pago Costo Variable")
+</ResponseField>
+
+<ResponseField name="entity" type="string">
+  Entity receiving payment ("TMT" or "Cliente")
+</ResponseField>
+
+<ResponseField name="payout_status" type="boolean">
+  Whether payout has been completed
+</ResponseField>
+
+<ResponseField name="payout_type" type="string">
+  Payout type ("Manual" or "Automatic")
+</ResponseField>
+
+---
+
+## Split Queries
+
+### Endpoint
+
+```
+POST /split_queries
+```
+
+<Note>
+  Query revenue distribution splits for an event within a date range.
+</Note>
+
+### Request Body
+
+<ParamField body="data" type="object" required>
+  <ParamField body="event_id" type="string" required>
+    Event ID to query
+  </ParamField>
+  
+  <ParamField body="from" type="string">
+    Start date (ISO format)
+  </ParamField>
+  
+  <ParamField body="to" type="string">
+    End date (ISO format)
+  </ParamField>
+</ParamField>
+
+### Response
+
+<ResponseField name="data" type="object">
+  <ResponseField name="total_cost_fijo" type="number">
+    Total fixed cost amount
+  </ResponseField>
+  
+  <ResponseField name="total_cost_variable_tmt" type="number">
+    Total TMT variable cost amount
+  </ResponseField>
+  
+  <ResponseField name="total_cost_variable_cliente" type="number">
+    Total client variable cost amount
+  </ResponseField>
+  
+  <ResponseField name="costs_fixed" type="array">
+    Array of fixed cost breakdowns by category
+  </ResponseField>
+  
+  <ResponseField name="costs_variables" type="array">
+    Array of variable cost breakdowns by category
+  </ResponseField>
+</ResponseField>
+
+---
+
+## Split Payout Status
+
+### Endpoint
+
+```
+POST /split_payout
+```
+
+<Note>
+  Get detailed payout status including paid and unpaid amounts by currency.
+</Note>
+
+### Request Body
+
+<ParamField body="data" type="object" required>
+  <ParamField body="event_id" type="string" required>
+    Event ID to query
+  </ParamField>
+  
+  <ParamField body="from" type="string">
+    Start date (ISO format)
+  </ParamField>
+  
+  <ParamField body="to" type="string">
+    End date (ISO format)
+  </ParamField>
+</ParamField>
+
+### Response
+
+<ResponseField name="data" type="object">
+  Returns detailed breakdown of costs by status and currency:
+  
+  - `total_cost_fijo` - Total fixed cost (USD)
+  - `total_cost_fijo_pagado` - Paid fixed cost (USD)
+  - `total_cost_fijo_nopagado` - Unpaid fixed cost (USD)
+  - `total_cost_fijo_VEF` - Total fixed cost (VEF)
+  - `total_cost_fijo_pagado_VEF` - Paid fixed cost (VEF)
+  - `total_cost_fijo_nopagado_VEF` - Unpaid fixed cost (VEF)
+  
+  Similar fields for `variable_tmt` and `variable_cliente`
+</ResponseField>
+
+---
+
+## Invoice Payout Status
+
+### Endpoint
+
+```
+POST /invoice_payout_status
+```
+
+<Note>
+  Mark payouts as paid for a specific event and date range.
+</Note>
+
+### Request Body
+
+<ParamField body="data" type="object" required>
+  <ParamField body="event_id" type="string" required>
+    Event ID
+  </ParamField>
+  
+  <ParamField body="from" type="string">
+    Start date
+  </ParamField>
+  
+  <ParamField body="to" type="string">
+    End date
+  </ParamField>
+  
+  <ParamField body="reference_number" type="string" required>
+    Payment reference number
+  </ParamField>
+  
+  <ParamField body="vef" type="boolean">
+    Mark VEF payouts as paid
+  </ParamField>
+  
+  <ParamField body="usd" type="boolean">
+    Mark USD payouts as paid
+  </ParamField>
+</ParamField>
+
+---
+
+## Create Order User
+
+### Endpoint
+
+```
+POST /order_user
+```
+
+<Info>
+  Creates or updates a user account and associates the order with the user. This is typically called internally during order processing.
+</Info>
+
+### Request Body
+
+<ParamField body="data" type="object" required>
+  <ParamField body="customer_email" type="string" required>
+    Customer email
+  </ParamField>
+  
+  <ParamField body="customer_name" type="string" required>
+    Customer name
+  </ParamField>
+  
+  <ParamField body="customer_phone" type="string" required>
+    Customer phone
+  </ParamField>
+  
+  <ParamField body="customer_id" type="string" required>
+    Customer ID number
+  </ParamField>
+  
+  <ParamField body="customer_address" type="string">
+    Customer address
+  </ParamField>
+  
+  <ParamField body="customer_country" type="object">
+    Country information
+  </ParamField>
+  
+  <ParamField body="customer_id_type" type="string">
+    ID type (default: "V")
+  </ParamField>
+  
+  <ParamField body="idorder_id" type="string" required>
+    Order ID to associate
+  </ParamField>
+  
+  <ParamField body="OrderuserData" type="object" required>
+    Complete order data to store in user's orders subcollection
+  </ParamField>
+</ParamField>
+
+### Response
+
+<ResponseField name="message" type="string">
+  Status message
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="valido" type="boolean">
+    Whether operation succeeded
+  </ResponseField>
+</ResponseField>

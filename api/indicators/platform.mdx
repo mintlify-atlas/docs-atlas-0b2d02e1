@@ -1,0 +1,307 @@
+---
+title: 'Platform Analytics Indicators'
+description: 'System-wide metrics for events, offices, collaborators, and operational insights'
+---
+
+## Overview
+
+The Platform Analytics API provides high-level metrics about the TMT Platform ecosystem. Track platform-wide statistics, collaborator distribution, office status, and operational health indicators.
+
+## General Platform Data
+
+Retrieve comprehensive platform statistics including total counts of events, offices, collaborators, and clients.
+
+```bash
+POST /general_platform_data
+```
+
+### Request Body
+
+This endpoint does not require any parameters.
+
+```json
+{
+  "data": {}
+}
+```
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Response message
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="result" type="array">
+    <ResponseField name="total_events" type="number">
+      Total number of events in the platform
+    </ResponseField>
+    <ResponseField name="total_offices" type="number">
+      Total number of box offices
+    </ResponseField>
+    <ResponseField name="total_collaborators" type="number">
+      Total number of collaborators
+    </ResponseField>
+    <ResponseField name="total_clients" type="number">
+      Total number of clients
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Response
+
+```json
+{
+  "message": "Datos Generales de la plataforma",
+  "status": 200,
+  "data": {
+    "result": [
+      {
+        "total_events": 245,
+        "total_offices": 18,
+        "total_collaborators": 142,
+        "total_clients": 3567
+      }
+    ]
+  }
+}
+```
+
+---
+
+## Collaborator Types Distribution
+
+Analyze the distribution of collaborators by account type.
+
+```bash
+POST /types_of_collaborators
+```
+
+### Request Body
+
+This endpoint does not require parameters.
+
+```json
+{
+  "data": {}
+}
+```
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="result" type="array">
+    Array of collaborator type counts
+    <ResponseField name="account_type" type="string">
+      Type of collaborator account (e.g., "Admin", "Operator", "Manager")
+    </ResponseField>
+    <ResponseField name="total_collaborators" type="number">
+      Number of collaborators with this account type
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Response
+
+```json
+{
+  "message": "Cantidad de tipos de Colaboradores",
+  "status": 200,
+  "data": {
+    "result": [
+      {
+        "account_type": "Admin",
+        "total_collaborators": 12
+      },
+      {
+        "account_type": "Box Office Operator",
+        "total_collaborators": 85
+      },
+      {
+        "account_type": "Event Manager",
+        "total_collaborators": 28
+      },
+      {
+        "account_type": "Financial Controller",
+        "total_collaborators": 17
+      }
+    ]
+  }
+}
+```
+
+---
+
+## Offices vs Active Offices
+
+Compare total offices against active offices for a specific event.
+
+```bash
+POST /offices_vs_offices_active
+```
+
+### Request Body
+
+<ParamField body="event_id" type="string" required>
+  Event ID to check office activation status
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="number">
+  HTTP status code (200 for success)
+</ResponseField>
+
+<ResponseField name="data" type="object">
+  <ResponseField name="result" type="array">
+    <ResponseField name="total" type="number">
+      Total number of offices associated with the event
+    </ResponseField>
+    <ResponseField name="total_activas" type="number">
+      Number of active offices
+    </ResponseField>
+    <ResponseField name="total_inactivas" type="number">
+      Number of inactive offices
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+### Example Request
+
+```json
+{
+  "data": {
+    "event_id": "evt_12345"
+  }
+}
+```
+
+### Example Response
+
+```json
+{
+  "message": "Datos cantidad de taquillas vs taquillas activas",
+  "status": 200,
+  "data": {
+    "result": [
+      {
+        "total": 18,
+        "total_activas": 15,
+        "total_inactivas": 3
+      }
+    ]
+  }
+}
+```
+
+## Analytics Metrics Explained
+
+### Platform Growth Indicators
+
+The `general_platform_data` endpoint provides key metrics for tracking platform growth:
+
+**Total Events**: Cumulative count of all events created in the system. This metric indicates platform adoption and event organizer engagement.
+
+**Total Offices**: Number of box office locations. More offices indicate broader geographic coverage and distribution capacity.
+
+**Total Collaborators**: Platform staff and partners with system access. Growth in collaborators suggests operational scaling.
+
+**Total Clients**: End users who have purchased tickets. This is your primary customer base metric.
+
+### Collaborator Distribution
+
+Understanding collaborator types helps with:
+
+- **Resource Allocation**: Identify if you have enough operators per office
+- **Access Control**: Track who has administrative vs operational access
+- **Training Needs**: Plan training programs based on role distribution
+- **Cost Management**: Understand personnel structure and costs
+
+### Office Activation Metrics
+
+The office activity endpoint helps identify:
+
+- **Operational Readiness**: Are all offices ready for an event?
+- **Network Health**: Inactive offices may indicate technical or staffing issues
+- **Event Coverage**: Ensure adequate sales channel coverage
+- **Performance Bottlenecks**: Inactive offices may need support
+
+## Use Cases
+
+### Platform Health Dashboard
+
+Create an executive dashboard by combining:
+
+```javascript
+// Fetch all platform metrics
+const platformData = await fetch('/general_platform_data')
+const collaboratorTypes = await fetch('/types_of_collaborators')
+
+// Display key KPIs
+const kpis = {
+  totalRevenue: platformData.total_events * avgRevenuePerEvent,
+  activeCollaborators: platformData.total_collaborators,
+  clientGrowthRate: calculateGrowthRate(platformData.total_clients)
+}
+```
+
+### Event Readiness Check
+
+Before an event goes live, verify operational status:
+
+```javascript
+// Check if enough offices are active
+const officeStatus = await fetch('/offices_vs_offices_active', {
+  event_id: 'evt_12345'
+})
+
+if (officeStatus.data.result[0].total_activas < minimumRequired) {
+  alert('Insufficient active offices for event launch')
+}
+```
+
+### Resource Planning
+
+Use collaborator distribution for workforce planning:
+
+```javascript
+const collabTypes = await fetch('/types_of_collaborators')
+
+// Calculate ratios
+const operatorRatio = collabTypes.find(t => t.account_type === 'Operator')
+  .total_collaborators / platformData.total_offices
+
+if (operatorRatio < 3) {
+  console.log('Need to hire more operators per office')
+}
+```
+
+## Best Practices
+
+### Monitoring Frequency
+
+- **Platform Data**: Poll every 5 minutes for real-time dashboards
+- **Collaborator Types**: Check daily or after onboarding events
+- **Office Status**: Monitor continuously during event sales periods
+
+### Alerting Thresholds
+
+Set up alerts for:
+- Office activation rate below 80% before event start
+- Sudden drops in active collaborators
+- Client growth stagnation (week-over-week comparison)
+
+### Data Aggregation
+
+Combine platform metrics with sales indicators:
+- Events per client ratio (engagement metric)
+- Revenue per office (efficiency metric)
+- Tickets per collaborator (productivity metric)

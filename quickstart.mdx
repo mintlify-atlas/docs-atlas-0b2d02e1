@@ -1,80 +1,444 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: 'Quickstart Guide'
+description: 'Get started with the TMT Platform API in minutes'
+icon: 'rocket'
 ---
 
-## Get started in three steps
+<Note>
+The TMT Platform is a Firebase Cloud Functions-based API for event ticketing and management. This guide will help you make your first API calls.
+</Note>
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before you begin, ensure you have:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
+- Node.js 22 or higher installed
+- A Firebase project with Cloud Functions enabled
+- Firebase Admin SDK credentials
+- Access to the TMT Platform API endpoint
+
+## Installation
+
+<Steps>
+  <Step title="Install Firebase SDK">
+    Install the Firebase JavaScript SDK in your client application:
     
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
+    ```bash
+    npm install firebase
+    ```
+  </Step>
+
+  <Step title="Initialize Firebase">
+    Create a Firebase configuration file and initialize the app:
     
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```javascript
+    import { initializeApp } from 'firebase/app';
+    import { getFunctions, httpsCallable } from 'firebase/functions';
 
-### Step 2: Deploy your changes
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
+    const app = initializeApp(firebaseConfig);
+    const functions = getFunctions(app);
+    ```
+  </Step>
+
+  <Step title="Make Your First API Call">
+    Use `httpsCallable` to invoke Cloud Functions:
     
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```javascript
+    // Get available tickets for an event
+    const getTickets = httpsCallable(functions, 'tickets_list_event');
+    
+    const response = await getTickets({
+      event_id: 'YOUR_EVENT_ID'
+    });
+    
+    console.log(response.data);
+    // {
+    //   message: "Evento Encontrado",
+    //   status: 200,
+    //   data: {
+    //     valido: true,
+    //     response: [/* array of tickets */]
+    //   }
+    // }
+    ```
+  </Step>
+</Steps>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+## Common Operations
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+### User Management
 
-### Step 3: Go live
+#### Create a Client
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+```javascript
+const createClient = httpsCallable(functions, 'create_client');
 
-## Next steps
+const newClient = await createClient({
+  name: "John Doe",
+  email: "john@example.com",
+  password: "securePassword123",
+  name_commercial: "John's Events",
+  phone: "+1234567890",
+  status: true,
+  id: "12345678",
+  id_type: "V",
+  city: "Caracas",
+  country: "Venezuela",
+  line: "123 Main Street",
+  zip_code: "1010",
+  account_type: "business",
+  taxpayer_type: "ordinary",
+  commercial_registry: "J-123456789",
+  fiscal_info: {},
+  bank_accounts: []
+});
 
-Now that you have your docs running, explore these key features:
+console.log(newClient.data);
+// {
+//   message: "Ingresado con el ID: abc123...",
+//   status: 200,
+//   data: { uid: "abc123..." }
+// }
+```
 
-<CardGroup cols={2}>
+#### Validate User
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+```javascript
+const validateUser = httpsCallable(functions, 'validate_user_platform');
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+const validation = await validateUser({
+  uid: "USER_UID",
+  platform: "web"
+});
+```
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+### Event & Ticket Management
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+#### List Event Tickets
 
-</CardGroup>
+```javascript
+const listTickets = httpsCallable(functions, 'tickets_list_event_sales');
+
+const tickets = await listTickets({
+  event_id: "EVENT_ID"
+});
+
+console.log(tickets.data.response);
+// Array of ticket objects with status, zone, seat info
+```
+
+#### Lock Tickets (Reserve)
+
+<Warning>
+Locked tickets expire after the specified time. Always unlock tickets if the purchase is not completed.
+</Warning>
+
+```javascript
+const lockTickets = httpsCallable(functions, 'tickets_lock');
+
+const result = await lockTickets({
+  ticketd_reserved: [
+    "EVENT_ID-TICKET_ID_1",
+    "EVENT_ID-TICKET_ID_2"
+  ],
+  reserved_time: 600 // 10 minutes in seconds
+});
+
+if (result.data.valido) {
+  console.log("Tickets locked successfully");
+} else {
+  console.log("Some tickets unavailable:", result.data.nodisponible);
+}
+```
+
+#### Unlock Tickets
+
+```javascript
+const unlockTickets = httpsCallable(functions, 'tickets_unlock_param');
+
+await unlockTickets({
+  ticketd_reserved: [
+    "EVENT_ID-TICKET_ID_1",
+    "EVENT_ID-TICKET_ID_2"
+  ]
+});
+```
+
+### Order Processing
+
+#### Create an Order
+
+```javascript
+const createOrder = httpsCallable(functions, 'order_created');
+
+const order = await createOrder({
+  amount: 100.50,
+  event_id: "EVENT_ID",
+  event_name: "Concert 2024",
+  office_id: "OFFICE_ID",
+  office_name: "Main Box Office",
+  status: true,
+  client_id: "CLIENT_UID",
+  client_name: "Event Organizer Inc",
+  box_office_id: "BOX_OFFICE_ID",
+  box_office_name: "Downtown Box Office",
+  exchange_rate: 36.50,
+  tickets: [
+    {
+      id: "EVENT_ID-TICKET_ID",
+      ticket_id: "EVENT_ID-TICKET_ID",
+      amount: 50.25,
+      metadata: {
+        customer_email: "buyer@example.com",
+        customer_id: "87654321",
+        customer_name: "Jane Smith",
+        customer_phone: "+1987654321",
+        customer_id_type: "V"
+      },
+      status: false
+    }
+  ],
+  transactions: [
+    {
+      amount: 100.50,
+      custody_account: {
+        id: "ACCOUNT_ID",
+        name: "Main Account",
+        account_number: "1234567890"
+      },
+      payment_data: "Card ending in 4242",
+      payment_id: "stripe_pi_123",
+      payment_name: "Credit Card",
+      status: true,
+      amount_currency: "USD",
+      amount_exchange: 100.50,
+      amount_exchange_rate: 1.0,
+      point_sale_tmt: false
+    }
+  ],
+  purchaser_info: {
+    email: "buyer@example.com",
+    name: "Jane Smith"
+  },
+  is_courtesy: false,
+  is_corporate: false,
+  is_gift: false
+});
+
+console.log("Order created:", order.data.order);
+```
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+When an order is created, the system automatically triggers several background processes:
+- Transaction generation
+- Ticket assignment to customer
+- User account creation (if needed)
+- Revenue distribution calculation
 </Note>
+
+### Payment Integration
+
+#### Stripe Payment Intent
+
+```javascript
+const createPayment = httpsCallable(functions, 'stripe_create_payment_intent');
+
+const paymentIntent = await createPayment({
+  amount: 150.00,
+  currency: 'usd',
+  description: 'Ticket purchase for Concert 2024',
+  metadata: {
+    event_id: 'EVENT_ID',
+    customer_email: 'buyer@example.com'
+  }
+});
+
+const clientSecret = paymentIntent.data.client_secret;
+// Use clientSecret with Stripe.js to complete payment
+```
+
+#### Confirm Stripe Payment
+
+```javascript
+const confirmPayment = httpsCallable(functions, 'stripe_confirm_payment');
+
+const confirmation = await confirmPayment({
+  payment_intent_id: 'pi_123456789'
+});
+
+if (confirmation.data.success) {
+  console.log("Payment confirmed:", confirmation.data.payment_intent);
+}
+```
+
+### Access Control
+
+#### Check-In Ticket
+
+```javascript
+const checkIn = httpsCallable(functions, 'tickets_access_control_in');
+
+const result = await checkIn({
+  ticket_id: "EVENT_ID-TICKET_ID"
+});
+
+if (result.data.valido) {
+  console.log("Ticket scanned successfully:", result.data.message);
+  // Messages: "Ticket Ingresando" (first entry) or "Ticket ReIngreso" (re-entry)
+} else {
+  console.error("Invalid ticket:", result.data.message);
+}
+```
+
+#### Check-Out Ticket
+
+```javascript
+const checkOut = httpsCallable(functions, 'tickets_access_control_out');
+
+const result = await checkOut({
+  ticket_id: "EVENT_ID-TICKET_ID"
+});
+```
+
+### User App Functions
+
+#### List User Orders
+
+```javascript
+const listOrders = httpsCallable(functions, 'app_list_orders');
+
+const orders = await listOrders({
+  userd_id: "USER_UID"
+});
+
+console.log("User orders:", orders.data.ordenes);
+```
+
+#### List User Tickets
+
+```javascript
+const listUserTickets = httpsCallable(functions, 'app_list_tickets');
+
+const tickets = await listUserTickets({
+  userd_id: "USER_UID"
+});
+
+console.log("User tickets:", tickets.data.tickets);
+```
+
+#### Transfer Tickets
+
+```javascript
+const transferTickets = httpsCallable(functions, 'app_transfer_tickets');
+
+const transfer = await transferTickets({
+  userd_id_from: "SENDER_UID",
+  userd_id_to: "RECIPIENT_UID",
+  tickets: ["EVENT_ID-TICKET_ID_1", "EVENT_ID-TICKET_ID_2"]
+});
+```
+
+## Response Format
+
+All Cloud Functions return responses in this format:
+
+```typescript
+{
+  message: string,      // Human-readable message
+  status: number,       // HTTP status code (200, 400, 500)
+  data: {              // Response data
+    valido: boolean,   // Operation success flag
+    // ... additional response fields
+  }
+}
+```
+
+## Error Handling
+
+<CodeGroup>
+
+```javascript Basic Error Handling
+try {
+  const result = await someFunction({ /* params */ });
+  
+  if (result.data.status === 200 && result.data.data.valido) {
+    // Success
+    console.log(result.data.message);
+  } else {
+    // Business logic error
+    console.error(result.data.message);
+  }
+} catch (error) {
+  // Network or Firebase error
+  console.error("API Error:", error.message);
+}
+```
+
+```javascript Advanced Error Handling
+const callFunction = async (functionName, params) => {
+  try {
+    const func = httpsCallable(functions, functionName);
+    const result = await func(params);
+    
+    if (result.data.status !== 200) {
+      throw new Error(result.data.message || 'Operation failed');
+    }
+    
+    if (!result.data.data?.valido) {
+      throw new Error(result.data.message || 'Validation failed');
+    }
+    
+    return result.data.data;
+  } catch (error) {
+    console.error(`Error calling ${functionName}:`, error);
+    throw error;
+  }
+};
+
+// Usage
+try {
+  const tickets = await callFunction('tickets_list_event', {
+    event_id: 'EVENT_ID'
+  });
+  console.log(tickets.response);
+} catch (error) {
+  // Handle error
+}
+```
+
+</CodeGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Architecture Overview" icon="sitemap" href="/architecture">
+    Learn about the system architecture and components
+  </Card>
+  
+  <Card title="Core Concepts" icon="book" href="/concepts/authentication">
+    Learn about authentication and events
+  </Card>
+  
+  <Card title="User Management" icon="users" href="/api/users/create-client">
+    Create and manage users
+  </Card>
+  
+  <Card title="Tickets & Events" icon="ticket" href="/api/events/tickets-generate">
+    Generate and manage tickets
+  </Card>
+</CardGroup>
+
+## Additional Resources
+
+- [Firebase Cloud Functions Documentation](https://firebase.google.com/docs/functions)
+- [Firebase JavaScript SDK](https://firebase.google.com/docs/web/setup)
+- [Stripe Integration Guide](https://stripe.com/docs/payments/payment-intents)

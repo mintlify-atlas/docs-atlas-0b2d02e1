@@ -1,0 +1,676 @@
+---
+title: 'Offline Office'
+description: 'Physical box office and offline ticket sales management'
+---
+
+## Overview
+
+The offline office API manages ticket assignments to physical box offices for in-person sales. This system allows venues to allocate specific tickets to on-site sales counters, track offline transactions, and synchronize sales data.
+
+## Offline Office Workflow
+
+1. **Assign Tickets** - Transfer tickets from online inventory to offline office
+2. **Offline Sales** - Sell tickets at physical location (tracked separately)
+3. **Synchronization** - Sync completed sales back to central system
+4. **Unassign Tickets** - Return unsold tickets to online inventory
+
+## Key Concepts
+
+### Status Flags
+
+Tickets have a `status_offline` boolean flag:
+- `true`: Assigned to offline office (not available online)
+- `false`: Available for online sales
+
+### Offline Table
+
+The `tickets_offline` table tracks office assignments:
+```sql
+tickets_offline (
+  ticket_id VARCHAR PRIMARY KEY,
+  event_id VARCHAR,
+  office_id VARCHAR,
+  date_created TIMESTAMP
+)
+```
+
+## Endpoints
+
+### Assign Tickets to Offline Office
+
+`POST /offline_office_tickets`
+
+Transfer tickets from online inventory to a physical sales office.
+
+<ParamField body="tickets_offline" type="array" required>
+  Array of ticket IDs to assign to offline office
+</ParamField>
+
+<ParamField body="office_id" type="string" required>
+  Identifier for the physical office location
+</ParamField>
+
+<ParamField body="event_id" type="string" required>
+  Event ID these tickets belong to
+</ParamField>
+
+**Validation:**
+
+The endpoint performs these checks:
+1. All tickets must have `status = true` (available)
+2. Tickets must not have `status_offline = true` (already assigned)
+3. Tickets must not be in `tickets_blocked` table (reserved online)
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/offline_office_tickets', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      event_id: 'JAOTIiQrtU1fMWZZY2IZ',
+      office_id: 'box-office-main',
+      tickets_offline: [
+        'JAOTIiQrtU1fMWZZY2IZ-abc123',
+        'JAOTIiQrtU1fMWZZY2IZ-def456',
+        'JAOTIiQrtU1fMWZZY2IZ-ghi789'
+      ]
+    }
+  })
+});
+```
+
+**Success Response:**
+
+```json
+{
+  "message": "Tickets Tranferido offline",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "tickets": [
+      "JAOTIiQrtU1fMWZZY2IZ-abc123",
+      "JAOTIiQrtU1fMWZZY2IZ-def456",
+      "JAOTIiQrtU1fMWZZY2IZ-ghi789"
+    ]
+  }
+}
+```
+
+**Error Response:**
+
+```json
+{
+  "message": "Tickets no disponibles",
+  "status": 400,
+  "data": {
+    "valido": false,
+    "nodisponible": [
+      "JAOTIiQrtU1fMWZZY2IZ-abc123"
+    ]
+  }
+}
+```
+
+**State Changes:**
+
+1. Updates Firestore and PostgreSQL:
+   - Sets `status_offline = true`
+   - Updates `date.updated` timestamp
+   - Appends to ledger with "offline" action
+
+2. Inserts into `tickets_offline` table:
+   - Records ticket assignment
+   - Links to office and event
+   - Timestamps the transfer
+
+**Ledger Entry:**
+
+```json
+{
+  "date": "2026-03-13T09:00:00Z",
+  "action": "offline",
+  "metadata": "{}"
+}
+```
+
+**Implementation:**
+
+See `offline_office/offline_office.js:29-124`. Uses batch operations for Firestore and bulk SQL updates for PostgreSQL.
+
+---
+
+### List Office Assigned Tickets
+
+`POST /offline_office_tickets_list_sales`
+
+Retrieve all tickets assigned to a specific office for the sales interface.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query
+</ParamField>
+
+<ParamField body="office_id" type="string" required>
+  Office ID to filter tickets
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/offline_office_tickets_list_sales', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      event_id: 'JAOTIiQrtU1fMWZZY2IZ',
+      office_id: 'box-office-main'
+    }
+  })
+});
+```
+
+**Example Response:**
+
+```json
+{
+  "message": "Tickets Encontrado para la Taquilla Offline",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "response": [
+      {
+        "id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "ticket_id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "event_id": "JAOTIiQrtU1fMWZZY2IZ",
+        "zone": "VIP",
+        "color": "#FFD700",
+        "seat_id": "zone1-1",
+        "seat_row": "A",
+        "status": true,
+        "event_name": "Summer Music Festival 2026",
+        "date_start": "2026-07-15T18:00:00Z",
+        "date_end": "2026-07-15T23:00:00Z"
+      }
+    ]
+  }
+}
+```
+
+**Status Field:**
+
+```sql
+CASE 
+  WHEN status_sold THEN false  -- Already sold at office
+  WHEN status THEN true         -- Available for sale
+  ELSE false 
+END as status
+```
+
+**Implementation:**
+
+See `offline_office/offline_office.js:126-144`. Joins `tickets` with `tickets_offline` table.
+
+---
+
+### List All Tickets with Offline Status
+
+`POST /offline_tickets_list_event_sales`
+
+Retrieve all event tickets with offline assignment indicators.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query
+</ParamField>
+
+**Features:**
+
+- Joins with `tickets_blocked` for online reservations
+- Shows `status_offline` flag for each ticket
+- Returns both computed `status` and original `status_real`
+
+**Example Response:**
+
+```json
+{
+  "message": "Evento Encontrado",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "response": [
+      {
+        "ticket_id": "JAOTIiQrtU1fMWZZY2IZ-abc123",
+        "zone": "VIP",
+        "status": true,
+        "status_real": true,
+        "status_offline": true,
+        "seat_id": "zone1-1"
+      },
+      {
+        "ticket_id": "JAOTIiQrtU1fMWZZY2IZ-def456",
+        "zone": "General",
+        "status": false,
+        "status_real": true,
+        "status_offline": false,
+        "seat_id": "zone2-15"
+      }
+    ]
+  }
+}
+```
+
+**Implementation:**
+
+See `offline_office/offline_office.js:146-162`.
+
+---
+
+### Unassign Tickets from Office
+
+`POST /offline_office_tickets_unassign`
+
+Return unsold tickets from offline office back to online inventory.
+
+<ParamField body="tickets_offline" type="array" required>
+  Array of ticket IDs to return to online inventory
+</ParamField>
+
+<ParamField body="office_id" type="string" required>
+  Office ID returning the tickets
+</ParamField>
+
+<ParamField body="event_id" type="string" required>
+  Event ID for validation
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/offline_office_tickets_unassign', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      event_id: 'JAOTIiQrtU1fMWZZY2IZ',
+      office_id: 'box-office-main',
+      tickets_offline: [
+        'JAOTIiQrtU1fMWZZY2IZ-abc123',
+        'JAOTIiQrtU1fMWZZY2IZ-def456'
+      ]
+    }
+  })
+});
+```
+
+**Response:**
+
+```json
+{
+  "message": "Tickets Tranferido online",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "tickets": [
+      "JAOTIiQrtU1fMWZZY2IZ-abc123",
+      "JAOTIiQrtU1fMWZZY2IZ-def456"
+    ]
+  }
+}
+```
+
+**State Changes:**
+
+1. Updates tickets:
+   - Sets `status_offline = false`
+   - Updates `date.updated` timestamp
+   - Appends "unassign" to ledger
+
+2. Removes from `tickets_offline` table
+
+**Ledger Entry:**
+
+```json
+{
+  "date": "2026-03-13T17:00:00Z",
+  "action": "unassign",
+  "metadata": "{}"
+}
+```
+
+**Use Cases:**
+
+- End of day: return unsold inventory
+- Event approaching: maximize online availability
+- Office closure: redistribute tickets
+- Rebalancing: move tickets between channels
+
+**Implementation:**
+
+See `offline_office/offline_office.js:164-224`.
+
+---
+
+### Synchronize Offline Sales
+
+`POST /offline_office_tickets_synchronization`
+
+Sync completed offline sales to central system (implementation in progress).
+
+<ParamField body="ticket_sold" type="array" required>
+  Array of sale objects to synchronize
+</ParamField>
+
+**Sale Object Structure:**
+
+<ParamField body="ticket" type="string">
+  Ticket ID that was sold
+</ParamField>
+
+<ParamField body="event_id" type="string">
+  Event ID
+</ParamField>
+
+<ParamField body="event_name" type="string">
+  Event name for order record
+</ParamField>
+
+<ParamField body="office_id" type="string">
+  Office where sale occurred
+</ParamField>
+
+<ParamField body="office_name" type="string">
+  Office name for display
+</ParamField>
+
+<ParamField body="client_id" type="string">
+  Customer identifier
+</ParamField>
+
+<ParamField body="client_name" type="string">
+  Customer name
+</ParamField>
+
+<ParamField body="amount" type="number">
+  Total sale amount
+</ParamField>
+
+<ParamField body="transactions" type="array">
+  Payment transaction details
+</ParamField>
+
+<ParamField body="tickets" type="array">
+  Detailed ticket information
+</ParamField>
+
+<ParamField body="status" type="string">
+  Sale status (e.g., "completed")
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/offline_office_tickets_synchronization', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      ticket_sold: [
+        {
+          ticket: 'JAOTIiQrtU1fMWZZY2IZ-abc123',
+          event_id: 'JAOTIiQrtU1fMWZZY2IZ',
+          event_name: 'Summer Music Festival 2026',
+          office_id: 'box-office-main',
+          office_name: 'Main Box Office',
+          client_id: 'customer-001',
+          client_name: 'John Doe',
+          amount: 150.00,
+          status: 'completed',
+          transactions: [
+            {
+              type: 'cash',
+              amount: 150.00,
+              timestamp: '2026-03-13T14:30:00Z'
+            }
+          ],
+          tickets: [
+            {
+              ticket_id: 'JAOTIiQrtU1fMWZZY2IZ-abc123',
+              zone: 'VIP',
+              price: 150.00
+            }
+          ]
+        }
+      ]
+    }
+  })
+});
+```
+
+**Response:**
+
+```json
+{
+  "message": "Sincronizado",
+  "status": 200,
+  "data": { "valido": true }
+}
+```
+
+**Implementation Status:**
+
+This endpoint is currently in development. See `offline_office/offline_office.js:227-246` for the partial implementation.
+
+**Planned Behavior:**
+
+1. Create order records for each sale
+2. Update ticket status to sold (`status = false`)
+3. Assign customer information to tickets
+4. Record payment transactions
+5. Remove from `tickets_offline` table
+
+---
+
+## Implementation Guide
+
+### Office Management System
+
+```javascript
+class OfficeManager {
+  constructor(officeId, eventId) {
+    this.officeId = officeId;
+    this.eventId = eventId;
+    this.assignedTickets = [];
+  }
+  
+  // Initialize office with ticket inventory
+  async assignInventory(ticketIds) {
+    const response = await fetch('/offline_office_tickets', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          event_id: this.eventId,
+          office_id: this.officeId,
+          tickets_offline: ticketIds
+        }
+      })
+    });
+    
+    const result = await response.json();
+    
+    if (result.data.valido) {
+      this.assignedTickets = result.data.tickets;
+      return { success: true, count: ticketIds.length };
+    } else {
+      return { 
+        success: false, 
+        unavailable: result.data.nodisponible 
+      };
+    }
+  }
+  
+  // Load office ticket inventory
+  async loadInventory() {
+    const response = await fetch('/offline_office_tickets_list_sales', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          event_id: this.eventId,
+          office_id: this.officeId
+        }
+      })
+    });
+    
+    const result = await response.json();
+    return result.data.response;
+  }
+  
+  // Return unsold tickets at end of day
+  async returnInventory(ticketIds) {
+    const response = await fetch('/offline_office_tickets_unassign', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          event_id: this.eventId,
+          office_id: this.officeId,
+          tickets_offline: ticketIds
+        }
+      })
+    });
+    
+    return response.json();
+  }
+  
+  // Periodic sync of sales
+  async syncSales(salesData) {
+    const response = await fetch('/offline_office_tickets_synchronization', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: { ticket_sold: salesData }
+      })
+    });
+    
+    return response.json();
+  }
+}
+```
+
+### Daily Workflow
+
+```javascript
+class DailyOfficeWorkflow {
+  // Morning: Assign inventory
+  async openOffice(officeId, eventId, ticketCount) {
+    const manager = new OfficeManager(officeId, eventId);
+    
+    // Get available tickets
+    const available = await getAvailableTickets(eventId, ticketCount);
+    
+    // Assign to office
+    const result = await manager.assignInventory(
+      available.map(t => t.ticket_id)
+    );
+    
+    console.log(`Office opened with ${result.count} tickets`);
+  }
+  
+  // During day: Track sales locally
+  async recordSale(ticketId, customerInfo, paymentInfo) {
+    // Store locally (IndexedDB, localStorage, etc.)
+    const sale = {
+      ticket: ticketId,
+      client_id: customerInfo.id,
+      client_name: customerInfo.name,
+      amount: paymentInfo.amount,
+      transactions: [paymentInfo],
+      timestamp: new Date().toISOString()
+    };
+    
+    await this.storeSaleLocally(sale);
+  }
+  
+  // Periodic: Sync sales
+  async syncSales() {
+    const pendingSales = await this.getPendingSales();
+    
+    if (pendingSales.length > 0) {
+      const manager = new OfficeManager(this.officeId, this.eventId);
+      await manager.syncSales(pendingSales);
+      await this.clearSyncedSales(pendingSales);
+    }
+  }
+  
+  // Evening: Return unsold inventory
+  async closeOffice() {
+    const manager = new OfficeManager(this.officeId, this.eventId);
+    
+    // Get unsold tickets
+    const inventory = await manager.loadInventory();
+    const unsold = inventory
+      .filter(t => t.status)  // Still available
+      .map(t => t.ticket_id);
+    
+    if (unsold.length > 0) {
+      await manager.returnInventory(unsold);
+      console.log(`Returned ${unsold.length} unsold tickets`);
+    }
+    
+    // Final sync
+    await this.syncSales();
+  }
+}
+```
+
+---
+
+## Best Practices
+
+### Inventory Allocation
+
+- Assign tickets in batches (e.g., 50-100 at a time)
+- Balance between online and offline based on historical sales
+- Reserve premium seats for online sales
+- Assign general admission to offline offices
+
+### Synchronization
+
+- Sync sales every 15-30 minutes during operating hours
+- Use queue system for offline sales when internet unavailable
+- Implement retry logic with exponential backoff
+- Validate sync success before clearing local records
+
+### Error Recovery
+
+```javascript
+async function robustSync(salesData) {
+  const maxRetries = 3;
+  let attempt = 0;
+  
+  while (attempt < maxRetries) {
+    try {
+      const result = await syncSales(salesData);
+      if (result.data.valido) {
+        return { success: true };
+      }
+    } catch (error) {
+      attempt++;
+      if (attempt < maxRetries) {
+        // Wait before retry: 1s, 2s, 4s
+        await sleep(Math.pow(2, attempt) * 1000);
+      }
+    }
+  }
+  
+  // All retries failed - store for manual review
+  await storeFailedSync(salesData);
+  return { success: false };
+}
+```
+
+---
+
+## Related Endpoints
+
+- [Ticket Generation](/api/events/tickets-generate) - Create and list tickets
+- [Ticket Management](/api/events/tickets-management) - Lock and unlock operations
+- [Virtual Office](/api/events/virtual-office) - Online sales management
+- [Access Control](/api/events/access-control) - Entry scanning

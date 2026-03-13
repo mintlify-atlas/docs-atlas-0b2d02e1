@@ -1,0 +1,596 @@
+---
+title: 'Access Control'
+description: 'Manage event entry, exit, and credential scanning'
+---
+
+## Overview
+
+The access control API manages ticket scanning at event venues, tracking entry and exit of attendees. It supports both ticket-based access and credential-based access (for staff, VIPs, etc.).
+
+## Access States
+
+Tickets and credentials track two boolean flags:
+
+- **`access_status`**: Whether the ticket/credential has ever been used for entry
+- **`access_entry`**: Whether the holder is currently inside the venue
+
+| access_status | access_entry | State | Action Allowed |
+|---------------|--------------|-------|----------------|
+| false | false | Never entered | IN |
+| true | true | Currently inside | OUT |
+| true | false | Exited, can re-enter | IN |
+| true | true | Already inside | ERROR |
+
+## Ticket Access Control
+
+### Scan Ticket In (Entry)
+
+`POST /tickets_access_control_in`
+
+Process ticket scan for venue entry.
+
+<ParamField body="ticket_id" type="string" required>
+  Ticket ID to scan for entry
+</ParamField>
+
+**Validation:**
+
+The endpoint performs these checks:
+1. Ticket exists and `status = false` (sold)
+2. Validates access state combination
+3. Prevents re-entry if already inside
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_access_control_in', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      ticket_id: 'JAOTIiQrtU1fMWZZY2IZ-abc123'
+    }
+  })
+});
+```
+
+**Success Response (First Entry):**
+
+```json
+{
+  "message": "Ticket Ingresando",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "message": "Ticket Ingresando"
+  }
+}
+```
+
+**Success Response (Re-entry):**
+
+```json
+{
+  "message": "Ticket ReIngreso",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "message": "Ticket ReIngreso"
+  }
+}
+```
+
+**Error Response (Already Inside):**
+
+```json
+{
+  "message": "Ticket ya Utilizado no puede volver Ingresar",
+  "status": 400,
+  "data": {
+    "valido": false,
+    "message": "Ticket ya Utilizado no puede volver Ingresar"
+  }
+}
+```
+
+**Error Response (Invalid Ticket):**
+
+```json
+{
+  "message": "Ticket no valido",
+  "status": 400,
+  "data": {
+    "valido": false,
+    "message": "Ticket no valido"
+  }
+}
+```
+
+**State Transitions:**
+
+| Before | After | Updates |
+|--------|-------|----------|
+| `access_status: false, access_entry: false` | `access_status: true, access_entry: true` | First entry, adds "accessed" to ledger |
+| `access_status: true, access_entry: false` | `access_status: true, access_entry: true` | Re-entry, updates `access_entry` only |
+
+**Implementation:**
+
+See `tickets/tickets_generate.js:309-366`. Updates both Firestore and PostgreSQL databases.
+
+**Ledger Entry:**
+
+```json
+{
+  "date": "2026-03-13T18:30:00Z",
+  "action": "accessed",
+  "metadata": "{}"
+}
+```
+
+---
+
+### Scan Ticket Out (Exit)
+
+`POST /tickets_access_control_out`
+
+Process ticket scan for venue exit.
+
+<ParamField body="ticket_id" type="string" required>
+  Ticket ID to scan for exit
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_access_control_out', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      ticket_id: 'JAOTIiQrtU1fMWZZY2IZ-abc123'
+    }
+  })
+});
+```
+
+**Success Response:**
+
+```json
+{
+  "message": "Ticket Salida",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "message": "Ticket Salida"
+  }
+}
+```
+
+**Error Response (Never Entered):**
+
+```json
+{
+  "message": "Ticket no Ingreso no puede salir",
+  "status": 400,
+  "data": {
+    "valido": false,
+    "message": "Ticket no Ingreso no puede salir"
+  }
+}
+```
+
+**State Transitions:**
+
+| Before | After | Updates |
+|--------|-------|----------|
+| `access_status: true, access_entry: true` | `access_status: true, access_entry: false` | Sets `access_entry = false`, adds "came-out" to ledger |
+
+**Implementation:**
+
+See `tickets/tickets_generate.js:368-419`.
+
+**Ledger Entry:**
+
+```json
+{
+  "date": "2026-03-13T22:15:00Z",
+  "action": "came-out",
+  "metadata": "{}"
+}
+```
+
+---
+
+### Offline Synchronization
+
+`POST /tickets_access_control_cold`
+
+Bulk synchronize access control events from offline scanners.
+
+<ParamField body="tickets_cold" type="array" required>
+  Array of access events to process
+</ParamField>
+
+**Ticket Cold Object:**
+
+<ParamField body="ticket_id" type="string">
+  Ticket identifier
+</ParamField>
+
+<ParamField body="date" type="timestamp">
+  When the scan occurred
+</ParamField>
+
+<ParamField body="tipo" type="string">
+  Type of scan: "in" for entry, "out" for exit
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/tickets_access_control_cold', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      tickets_cold: [
+        {
+          ticket_id: 'JAOTIiQrtU1fMWZZY2IZ-abc123',
+          date: '2026-03-13T18:30:00Z',
+          tipo: 'in'
+        },
+        {
+          ticket_id: 'JAOTIiQrtU1fMWZZY2IZ-abc123',
+          date: '2026-03-13T22:15:00Z',
+          tipo: 'out'
+        },
+        {
+          ticket_id: 'JAOTIiQrtU1fMWZZY2IZ-def456',
+          date: '2026-03-13T18:45:00Z',
+          tipo: 'in'
+        }
+      ]
+    }
+  })
+});
+```
+
+**Response:**
+
+```json
+{
+  "message": "Tickets Frios Sincronizados",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "message": "Tickets Frios Sincronizados"
+  }
+}
+```
+
+**Implementation Details:**
+
+See `tickets/tickets_generate.js:421-496`. The function:
+
+1. Groups multiple events for same ticket
+2. Determines final state based on last action
+3. Updates ledger with all events in chronological order
+4. Performs batch updates to Firestore and PostgreSQL
+5. Uses PostgreSQL temp table for efficient bulk updates
+
+**Use Cases:**
+
+- Mobile scanners operating without internet
+- Backup scanner devices storing events locally
+- Bulk import of historical access data
+- Recovery after network outage
+
+---
+
+## Credential Access Control
+
+Credentials are used for staff, VIPs, press, and other non-ticket holders.
+
+### List Checkpoints
+
+`POST /events_list_checkpoints`
+
+Retrieve events assigned to a collaborator for access control.
+
+<ParamField body="userd_id" type="string" required>
+  Collaborator user ID
+</ParamField>
+
+**Response:**
+
+Returns events where status is "Activo" or "En Progreso".
+
+**Example Response:**
+
+```json
+{
+  "message": "Eventos encontrados",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "eventos": [
+      {
+        "event_id": "JAOTIiQrtU1fMWZZY2IZ",
+        "name": "Summer Music Festival 2026",
+        "type": "Concert",
+        "status": "En Progreso",
+        "date_start": "2026-07-15T18:00:00Z",
+        "date_end": "2026-07-15T23:00:00Z",
+        "event": {
+          "media": "https://example.com/event-image.jpg"
+        }
+      }
+    ]
+  }
+}
+```
+
+See `control_access/control_access.js:29-65`
+
+---
+
+### List Credentials
+
+`POST /events_list_credentials`
+
+Retrieve all active credentials for an event.
+
+<ParamField body="event_id" type="string" required>
+  Event ID to query credentials for
+</ParamField>
+
+**Response:**
+
+```json
+{
+  "message": "Credenciales encontradas",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "credenciales": [
+      {
+        "id": "cred-001",
+        "name": "Staff - Security",
+        "description": "Security team access",
+        "holder": "John Smith",
+        "access": ["main-entrance", "backstage"],
+        "status": true,
+        "date_created": "2026-03-01T10:00:00Z"
+      }
+    ]
+  }
+}
+```
+
+See `control_access/control_access.js:67-102`
+
+---
+
+### Scan Credential In (Entry)
+
+`POST /credentials_access_control_in`
+
+Process credential scan for venue entry.
+
+<ParamField body="event_id" type="string" required>
+  Event ID
+</ParamField>
+
+<ParamField body="credential_id" type="string" required>
+  Credential ID to scan
+</ParamField>
+
+<ParamField body="holder_id" type="string" required>
+  ID of person holding the credential
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/credentials_access_control_in', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      event_id: 'JAOTIiQrtU1fMWZZY2IZ',
+      credential_id: 'cred-001',
+      holder_id: 'user-abc123'
+    }
+  })
+});
+```
+
+**Success Responses:**
+
+```json
+// First entry
+{
+  "message": "Credencial valida Ingresando",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "message": "Credencial valida Ingresando"
+  }
+}
+
+// Re-entry
+{
+  "message": "Credencial valida Re-Ingresando",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "message": "Credencial valida Re-Ingresando"
+  }
+}
+```
+
+**Error Response:**
+
+```json
+{
+  "message": "Credencial ya Entro",
+  "status": 200,
+  "data": {
+    "valido": false,
+    "message": "Credencial ya Entro"
+  }
+}
+```
+
+**Implementation:**
+
+See `control_access/control_access.js:104-150`. Uses same state logic as ticket entry.
+
+---
+
+### Scan Credential Out (Exit)
+
+`POST /credentials_access_control_out`
+
+Process credential scan for venue exit.
+
+<ParamField body="event_id" type="string" required>
+  Event ID
+</ParamField>
+
+<ParamField body="credential_id" type="string" required>
+  Credential ID to scan
+</ParamField>
+
+<ParamField body="holder_id" type="string" required>
+  ID of person holding the credential
+</ParamField>
+
+**Example Request:**
+
+```javascript
+const response = await fetch('/credentials_access_control_out', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    data: {
+      event_id: 'JAOTIiQrtU1fMWZZY2IZ',
+      credential_id: 'cred-001',
+      holder_id: 'user-abc123'
+    }
+  })
+});
+```
+
+**Success Response:**
+
+```json
+{
+  "message": "Credencial valida Saliendo",
+  "status": 200,
+  "data": {
+    "valido": true,
+    "message": "Credencial valida Saliendo"
+  }
+}
+```
+
+**Error Response:**
+
+```json
+{
+  "message": "Credencial NO Entro",
+  "status": 200,
+  "data": {
+    "valido": false,
+    "message": "Credencial NO Entro"
+  }
+}
+```
+
+**Implementation:**
+
+See `control_access/control_access.js:152-191`
+
+---
+
+## Best Practices
+
+### Scanner Implementation
+
+```javascript
+class AccessScanner {
+  async scanEntry(ticketId) {
+    try {
+      const result = await fetch('/tickets_access_control_in', {
+        method: 'POST',
+        body: JSON.stringify({
+          data: { ticket_id: ticketId }
+        })
+      });
+      
+      const data = await result.json();
+      
+      if (data.data.valido) {
+        // Success - play sound, show green light
+        this.showSuccess(data.message);
+      } else {
+        // Invalid - play error sound, show red light
+        this.showError(data.data.message);
+      }
+    } catch (error) {
+      // Network error - store for offline sync
+      await this.queueOffline(ticketId, 'in');
+    }
+  }
+  
+  async syncOffline() {
+    const queue = await this.getOfflineQueue();
+    if (queue.length > 0) {
+      await fetch('/tickets_access_control_cold', {
+        method: 'POST',
+        body: JSON.stringify({
+          data: { tickets_cold: queue }
+        })
+      });
+      await this.clearOfflineQueue();
+    }
+  }
+}
+```
+
+### Error Handling
+
+Always provide clear feedback:
+
+- **Green/Success**: Valid entry or exit
+- **Yellow/Warning**: Re-entry (valid but noteworthy)
+- **Red/Error**: Invalid scan with reason
+- **Gray/Offline**: Stored for later sync
+
+### Ledger Analysis
+
+Track attendee behavior:
+
+```javascript
+function analyzeAttendance(ledger) {
+  const entries = ledger.filter(e => e.action === 'accessed');
+  const exits = ledger.filter(e => e.action === 'came-out');
+  
+  return {
+    totalEntries: entries.length,
+    totalExits: exits.length,
+    firstEntry: entries[0]?.date,
+    lastExit: exits[exits.length - 1]?.date,
+    duration: calculateDuration(entries, exits)
+  };
+}
+```
+
+---
+
+## Related Endpoints
+
+- [Ticket Generation](/api/events/tickets-generate) - Create and list tickets
+- [Ticket Management](/api/events/tickets-management) - Lock and unlock tickets
+- [Offline Office](/api/events/offline-office) - Offline sales management
